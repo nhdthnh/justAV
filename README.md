@@ -80,6 +80,14 @@ Kiểm thử chỉ dùng mẫu vô hại, cần mạng, và có thể tạo mụ
 - Cài im lặng nhiều máy kèm khóa: `"justAV-Setup.exe" /quiet /key:KHOA_CUA_BAN`
 - Khóa được mã hóa theo tài khoản Windows của từng máy (DPAPI), **không** nhúng sẵn trong bộ cài.
 
+## Giám sát tường lửa (từ bản 2.2.0)
+
+Trang **Tường lửa** liệt kê mọi rule của Tường lửa Windows (vào/ra, cho phép/chặn, chương trình hoặc dịch vụ, giao thức/cổng, hồ sơ mạng) và trạng thái bật/tắt của ba hồ sơ Domain, Private, Public. Lọc theo loại hoặc gõ tên chương trình để tìm; **Mở Windows Firewall** để sửa (cần quyền quản trị).
+
+- Cứ 60 giây justAV đọc lại toàn bộ rule (không cần quyền quản trị) và so với lần trước (`%LOCALAPPDATA%\justAV\firewall.txt`): rule **thêm, xóa, bật, tắt** và hồ sơ tường lửa bị **tắt** được ghi Nhật ký và báo ở khay hệ thống (tắt thông báo được trên trang Tường lửa).
+- **Đáng chú ý** (màu cam, cảnh báo đỏ khi vừa xuất hiện): rule cho phép kết nối VÀO cho chương trình nằm trong thư mục người dùng, AppData, Temp, Downloads, ProgramData, hoặc rule mở mọi cổng cho mọi chương trình — kiểu rule mã độc hay tự thêm để mở cửa hậu.
+- Chỉ giám sát, không tự xóa rule. Thay đổi xảy ra khi justAV không chạy được báo ở lần đọc đầu tiên sau khi chạy lại.
+
 ## Cập nhật ứng dụng qua GitHub Releases
 
 justAV tự hỏi <https://github.com/nhdthnh/justAV/releases/latest> 20 giây sau khi khởi động rồi cứ 6 giờ một lần (nút **Kiểm tra phiên bản mới** ở Tổng quan, hoặc menu khay, để hỏi ngay).

@@ -22,6 +22,7 @@ namespace JustAV
         public readonly Updater Updater;
         public readonly Cloud Cloud;
         public readonly AppUpdate AppUpdate;
+        public readonly FirewallWatch Firewall;
         /// <summary>Phiên bản trước nếu lần chạy này là ngay sau khi cập nhật, ngược lại null.</summary>
         public readonly string UpdatedFrom;
         public Monitor Monitor;
@@ -52,6 +53,7 @@ namespace JustAV
             Engine.CloudCheck = Cloud.Check;
             Cloud.Start();
             AppUpdate = new AppUpdate(this);
+            Firewall = new FirewallWatch(this);
             string was = Get("version", "");
             if (was != Program.Version)
             {
@@ -174,6 +176,7 @@ namespace JustAV
         {
             Updater.Dispose();
             AppUpdate.Dispose();
+            Firewall.Dispose();
             Cloud.Dispose();
             if (Monitor != null) Monitor.Dispose();
         }

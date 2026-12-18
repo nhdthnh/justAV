@@ -289,7 +289,7 @@ namespace JustAV
                     var until = DateTime.Now.AddSeconds(3);
                     while (DateTime.Now < until) { Application.DoEvents(); Thread.Sleep(20); }
                     Check("giao diện hiển thị 2 phát hiện", ((ListView)typeof(MainForm).GetField("found", bf).GetValue(form)).Items.Count == 2);
-                    for (int i = 0; i < 4; i++) { form.ShowPage(i); Shot(form, "page" + i); }
+                    for (int i = 0; i < 5; i++) { form.ShowPage(i); Shot(form, "page" + i); }
                     form.Close();
                 }
                 var r = core.Engine.ScanFile(a); var f1 = new Finding { Result = r, Item = core.Quarantine.Add(r) };

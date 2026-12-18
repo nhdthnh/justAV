@@ -19,7 +19,7 @@ namespace JustAV
     static class Program
     {
         /// <summary>Phiên bản ứng dụng (Major.Minor.Build). Tag release trên GitHub phải là "v" + Version.</summary>
-        public const string Version = "2.1.0";
+        public const string Version = "2.2.0";
         const string ShowName = "justAV.Show", ExitName = "justAV.Exit", MutexName = "justAV.SingleInstance";
         public static string DefaultData
         { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "justAV"); } }
@@ -78,6 +78,7 @@ namespace JustAV
                     core.SetRealtime(core.Flag("realtime"));
                     core.Updater.Start();
                     core.AppUpdate.Start();
+                    core.Firewall.Start();
                     if (cmd != "minimized") agent.Reveal(0);
                     Application.Run(agent);
                 }
@@ -136,8 +137,16 @@ namespace JustAV
             core.Detected += f => Ui(() => { queue.Enqueue(f); NextAlert(); });
             core.AppUpdate.Available += r => Ui(() =>
             {
-                tray.BalloonTipClicked -= OpenOverview; tray.BalloonTipClicked += OpenOverview;
+                tray.BalloonTipClicked -= OpenOverview; tray.BalloonTipClicked -= OpenFirewall; tray.BalloonTipClicked += OpenOverview;
                 tray.ShowBalloonTip(10000, "Có phiên bản justAV mới: " + r.Version, core.AppUpdate.AutoInstall ? "Đang tải và cài đặt…" : "Mở justAV để cập nhật.", ToolTipIcon.Info);
+            });
+            core.Firewall.Changed += list => Ui(() =>
+            {
+                if (!core.Flag("firewallAlerts")) return;
+                var top = list.FirstOrDefault(c => c.Important) ?? list[0];
+                tray.BalloonTipClicked -= OpenOverview; tray.BalloonTipClicked -= OpenFirewall; tray.BalloonTipClicked += OpenFirewall;
+                tray.ShowBalloonTip(10000, (top.Important ? "Cảnh báo tường lửa" : "Tường lửa thay đổi") + (list.Count > 1 ? " (" + list.Count + " thay đổi)" : ""),
+                    top.Text.Length > 200 ? top.Text.Substring(0, 200) + "…" : top.Text, top.Important ? ToolTipIcon.Warning : ToolTipIcon.Info);
             });
             if (core.UpdatedFrom != null)
                 tray.ShowBalloonTip(8000, "justAV đã được cập nhật", "Từ bản " + core.UpdatedFrom + " lên " + Program.Version + ".", ToolTipIcon.Info);
@@ -153,6 +162,7 @@ namespace JustAV
         }
 
         void OpenOverview(object s, EventArgs e) { Reveal(0); }
+        void OpenFirewall(object s, EventArgs e) { Reveal(JustAV.MainForm.FirewallPage); }
 
         void Ui(Action a)
         {

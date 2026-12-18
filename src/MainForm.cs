@@ -14,6 +14,7 @@ namespace JustAV
     public class MainForm : Form
     {
         const long EnoughHashes = 10000;
+        public const int FirewallPage = 3;
         readonly Core core;
         ScanJob job;
         int threats;
@@ -24,7 +25,12 @@ namespace JustAV
         Label statusTitle, statusText, dbState, stats, scanStatus, appState;
         Panel banner;
         CheckBox realtime, holdSus, autostart, autoUpdate;
-        ListView found, qlist, log;
+        ListView found, qlist, log, fwRules, fwChanges;
+        Label fwState;
+        ComboBox fwFilter;
+        TextBox fwSearch;
+        CheckBox fwAlerts;
+        int fwShown = -1, fwChangesShown = -1;
         Button btnQuick, btnFolder, btnFull, btnStop, btnQuar;
         ProgressBar progress;
 
@@ -38,6 +44,8 @@ namespace JustAV
             holdSus.Checked = core.Flag("quarantineSuspicious");
             autoUpdate.Checked = core.AppUpdate.AutoInstall;
             autoUpdate.CheckedChanged += (s, e) => core.Set("autoUpdate", autoUpdate.Checked ? "1" : "0");
+            fwAlerts.Checked = core.Flag("firewallAlerts");
+            fwAlerts.CheckedChanged += (s, e) => core.Set("firewallAlerts", fwAlerts.Checked ? "1" : "0");
             using (var k = Registry.CurrentUser.OpenSubKey(Setup.RunKey)) autostart.Checked = k != null && k.GetValue(Setup.RunName) != null;
             realtime.CheckedChanged += (s, e) => { core.Set("realtime", realtime.Checked ? "1" : "0"); core.SetRealtime(realtime.Checked); UpdateState(); };
             holdSus.CheckedChanged += (s, e) =>
@@ -66,7 +74,7 @@ namespace JustAV
             var main = new Panel { Dock = DockStyle.Fill, Padding = new Padding(28, 22, 28, 22) };
             var side = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Side };
             Controls.Add(main); Controls.Add(side);
-            string[] names = { "Tổng quan", "Quét", "Cách ly", "Nhật ký" };
+            string[] names = { "Tổng quan", "Quét", "Cách ly", "Tường lửa", "Nhật ký" };
             for (int i = names.Length - 1; i >= 0; i--)
             {
                 int n = i;
@@ -79,7 +87,7 @@ namespace JustAV
             }
             side.Controls.Add(new Label { Text = "justAV", Dock = DockStyle.Top, Height = 72, ForeColor = Color.White,
                 Font = new Font("Segoe UI Semibold", 16f), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(16, 0, 0, 0) });
-            foreach (var p in new[] { Overview(), ScanPage(), QuarantinePage(), LogPage() })
+            foreach (var p in new[] { Overview(), ScanPage(), QuarantinePage(), FirewallPanel(), LogPage() })
             { p.Dock = DockStyle.Fill; main.Controls.Add(p); pages.Add(p); }
             ShowPage(0);
         }
@@ -175,6 +183,78 @@ namespace JustAV
                         q => { core.Quarantine.Delete(q); core.Log("Xóa vĩnh viễn", q.OriginalPath); }))), qlist);
         }
 
+        static readonly string[] FwFilters = { "Tất cả rule", "Đang bật", "Vào – cho phép", "Vào – chặn", "Ra – cho phép", "Ra – chặn", "Chương trình được cho phép", "Đáng chú ý" };
+
+        Panel FirewallPanel()
+        {
+            fwState = Note("", 28); fwState.ForeColor = Theme.Ink;
+            fwAlerts = new CheckBox { Text = "Thông báo khi rule tường lửa thay đổi (thêm, xóa, bật, tắt) hoặc tường lửa bị tắt", Height = 32 };
+            fwFilter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Margin = new Padding(0, 4, 10, 0) };
+            fwFilter.Items.AddRange(FwFilters); fwFilter.SelectedIndex = 1;
+            fwFilter.SelectedIndexChanged += (s, e) => fwShown = -1;
+            fwSearch = new TextBox { Width = 220, Margin = new Padding(0, 5, 10, 0) };
+            fwSearch.TextChanged += (s, e) => fwShown = -1;
+            var cue = new Label { Text = "Tìm:", AutoSize = true, Margin = new Padding(0, 9, 4, 0) };
+            fwRules = Table(false, new[] { "Hướng", "Hành động", "Bật", "Tên rule", "Chương trình / dịch vụ", "Giao thức, cổng", "Hồ sơ" }, new[] { 6, 9, 5, 25, 32, 12, 11 });
+            fwChanges = Table(false, new[] { "Thời gian", "Thay đổi" }, new[] { 16, 84 });
+            var bottom = Stack(true, Gap(8), new Label { Text = "Thay đổi phát hiện từ khi justAV chạy (xem thêm ở Nhật ký)", Height = 26, Font = new Font("Segoe UI Semibold", 10f) }, fwChanges);
+            bottom.Dock = DockStyle.Bottom; bottom.Height = 190;
+            var top = Stack(false, Title("Tường lửa"), fwState, fwAlerts,
+                Row(fwFilter, cue, fwSearch, Btn("Làm mới", false, core.Firewall.Now), Btn("Mở Windows Firewall", false, () => Process.Start("wf.msc"))));
+            top.Dock = DockStyle.Top; top.Height = 46 + 28 + 32 + 50;
+            fwRules.Dock = DockStyle.Fill;
+            var p = new Panel();
+            p.Controls.Add(fwRules); p.Controls.Add(bottom); p.Controls.Add(top);
+            return p;
+        }
+
+        bool FwMatch(FwRule r, int f)
+        {
+            switch (f)
+            {
+                case 1: return r.Enabled;
+                case 2: return r.Inbound && r.Allow;
+                case 3: return r.Inbound && !r.Allow;
+                case 4: return !r.Inbound && r.Allow;
+                case 5: return !r.Inbound && !r.Allow;
+                case 6: return r.Allow && r.Enabled && r.App != "";
+                case 7: return r.Risky;
+                default: return true;
+            }
+        }
+
+        void RefreshFirewall()
+        {
+            var w = core.Firewall;
+            fwState.Text = "Tường lửa Windows – " + FirewallWatch.ProfileSummary(w.ProfileOn) + "   •   " + w.Status;
+            fwState.ForeColor = w.ProfileOn.Any(b => !b) ? Theme.Danger : Theme.Ink;
+            if (!pages[FirewallPage].Visible) return;
+            int v = w.Version;
+            if (v != fwChangesShown)
+            {
+                fwChangesShown = v;
+                fwChanges.BeginUpdate(); fwChanges.Items.Clear();
+                foreach (var c in w.Recent)
+                    fwChanges.Items.Add(new ListViewItem(new[] { c.When.ToString("dd/MM HH:mm:ss"), c.Text }) { ToolTipText = c.Text, ForeColor = c.Important ? Theme.Danger : Theme.Ink });
+                fwChanges.EndUpdate();
+            }
+            if (v == fwShown) return;
+            fwShown = v;
+            string q = fwSearch.Text.Trim();
+            int f = fwFilter.SelectedIndex;
+            var rows = w.Rules.Where(r => FwMatch(r, f) && (q == "" || (r.Name + " " + r.App + " " + r.Service + " " + r.Group + " " + r.Ports).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0))
+                .OrderBy(r => r.Inbound ? 0 : 1).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            fwRules.BeginUpdate(); fwRules.Items.Clear();
+            foreach (var r in rows)
+                fwRules.Items.Add(new ListViewItem(new[] { r.DirText, r.ActionText, r.Enabled ? "Có" : "Không", r.Name, r.Target, r.Ports, r.Profiles })
+                {
+                    Tag = r, ForeColor = r.Risky ? Theme.Warn : !r.Enabled ? Theme.Muted : !r.Allow ? Theme.Danger : Theme.Ink,
+                    ToolTipText = r.Name + (r.Group == "" ? "" : " [" + r.Group + "]") + "\n" + r.Target + "\n" + r.Ports + (r.RemoteAddresses == "" || r.RemoteAddresses == "*" ? "" : "\nĐịa chỉ xa: " + r.RemoteAddresses)
+                        + (r.Risky ? "\nĐáng chú ý: cho phép kết nối vào chương trình ở thư mục người dùng hoặc mở mọi cổng." : "")
+                });
+            fwRules.EndUpdate();
+        }
+
         Panel LogPage()
         {
             log = Table(false, new[] { "Thời gian", "Sự kiện", "Chi tiết" }, new[] { 20, 22, 58 });
@@ -188,6 +268,7 @@ namespace JustAV
                 pages[i].Visible = i == n;
                 nav[i].BackColor = i == n ? Theme.Accent : Theme.Side;
             }
+            if (n == FirewallPage) { fwShown = fwChangesShown = -1; if (fwRules != null) RefreshFirewall(); }
         }
 
         // ---------- Trạng thái ----------
@@ -215,6 +296,7 @@ namespace JustAV
             stats.Text = "Đã kiểm tra: " + (core.Monitor == null ? 0 : core.Monitor.Scanned).ToString("N0") + " tệp   •   Antivirus khác: "
                 + (otherAv ? "đang bật" : "không có") + (core.Key == "" ? "   •   Chưa có khóa cập nhật" : "")
                 + (core.VtKey == "" ? "" : "   •   VirusTotal: " + (core.Cloud.Status == "" ? "đang bật" : core.Cloud.Status));
+            RefreshFirewall();
             var pend = core.AppUpdate.Pending;
             appState.Text = "Phiên bản " + Program.Version + "   •   " + core.AppUpdate.Status;
             appState.ForeColor = pend != null ? Theme.Accent : Theme.Muted;
