@@ -1,5 +1,6 @@
 # Moi dong: LOAI|DIEM|TEN|MAU   (nhieu mau bat buoc cung co: noi bang &&)
-# SCRIPT = regex tren tep kich ban; PE = chuoi trong tep thuc thi (ASCII/UTF-16)
+# SCRIPT = regex tren tep kich ban; PE = chuoi trong tep thuc thi (ASCII/UTF-16), ghi dang b64:... de exe justAV
+#   khong chua nguyen van chuoi mau (neu khong justAV tu nhan chinh minh la ma doc). Tao: [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("chuoi"))
 # Tong diem >= 50 => "Nghi ngo". Quy tac heuristic KHONG BAO GIO tu dong cach ly.
 SCRIPT|50|Script.TaiVaChay|(downloadstring|downloadfile|invoke-webrequest|\biwr\b|net\.webclient)&&(\biex\b|invoke-expression|start-process)
 SCRIPT|50|Script.PowerShellMaHoa|powershell[^\r\n]{0,200}\s-e(nc|ncodedcommand)?\s+[a-z0-9+/=]{40,}
@@ -9,6 +10,6 @@ SCRIPT|60|Script.XoaBanSaoLuu|(vssadmin[^\r\n]{0,40}delete\s+shadows|wmic[^\r\n]
 SCRIPT|60|Script.TatDefender|set-mppreference[^\r\n]{0,200}-disable\w+\s+(\$true|1)
 SCRIPT|50|Script.WshTaiTep|(wscript\.shell|shell\.application)&&(msxml2\.(server)?xmlhttp|winhttp\.winhttprequest)&&(adodb\.stream|\.run\b|shellexecute)
 SCRIPT|50|Script.CertutilTaiTep|certutil[^\r\n]{0,80}-urlcache[^\r\n]{0,80}http
-PE|50|PE.TiemTienTrinh|VirtualAllocEx&&WriteProcessMemory&&CreateRemoteThread
-PE|30|PE.TheoDoiBanPhim|SetWindowsHookEx&&GetAsyncKeyState
-PE|60|PE.XoaBanSaoLuu|vssadmin&&delete shadows
+PE|50|PE.TiemTienTrinh|b64:VmlydHVhbEFsbG9jRXg=&&b64:V3JpdGVQcm9jZXNzTWVtb3J5&&b64:Q3JlYXRlUmVtb3RlVGhyZWFk
+PE|30|PE.TheoDoiBanPhim|b64:U2V0V2luZG93c0hvb2tFeA==&&b64:R2V0QXN5bmNLZXlTdGF0ZQ==
+PE|60|PE.XoaBanSaoLuu|b64:dnNzYWRtaW4=&&b64:ZGVsZXRlIHNoYWRvd3M=

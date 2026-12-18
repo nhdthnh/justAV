@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -99,7 +99,7 @@ namespace JustAV
                 var r = new Rule { Kind = p[0], Score = int.Parse(p[1]), Name = p[2] };
                 if (r.Kind == "SCRIPT")
                     r.Rx = pats.Select(x => new Regex(x, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))).ToArray();
-                else r.Bytes = pats.Select(x => Encode(x)).ToArray();
+                else r.Bytes = pats.Select(x => Encode(x.StartsWith("b64:") ? Encoding.ASCII.GetString(Convert.FromBase64String(x.Substring(4))) : x)).ToArray();
                 rules.Add(r);
             }
         }
