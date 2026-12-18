@@ -1,0 +1,307 @@
+using System;
+using System.CodeDom.Compiler;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace JustAV
+{
+    /// <summary>Chỉ dùng mẫu vô hại. Chuỗi thử AMSI của Microsoft chỉ nằm trong bộ nhớ, không ghi ra đĩa.</summary>
+    static class Tests
+    {
+        static int failed;
+        static void Check(string name, bool ok) { Console.WriteLine((ok ? "PASS  " : "FAIL  ") + name); if (!ok) failed++; }
+        static byte[] A(string s) { return Encoding.ASCII.GetBytes(s); }
+        static bool Wait(Func<bool> f, int ms) { for (int t = 0; t < ms; t += 50) { if (f()) return true; Thread.Sleep(50); } return f(); }
+        static byte[] Zip(string name, byte[] data)
+        {
+            using (var ms = new MemoryStream())
+            {
+                using (var z = new ZipArchive(ms, ZipArchiveMode.Create, true)) using (var s = z.CreateEntry(name).Open()) s.Write(data, 0, data.Length);
+                return ms.ToArray();
+            }
+        }
+        static void Compile(string src, string exe)
+        {
+            var r = new Microsoft.CSharp.CSharpCodeProvider().CompileAssemblyFromSource(new CompilerParameters { GenerateExecutable = true, OutputAssembly = exe }, src);
+            if (r.Errors.HasErrors) throw new Exception(r.Errors[0].ToString());
+        }
+
+        [STAThread]
+        static int Main()
+        {
+            Console.OutputEncoding = Encoding.UTF8;
+            string root = Path.Combine(Path.GetTempPath(), "JustAVTest-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            string data = Path.Combine(root, "data"), box = Path.Combine(root, "box");
+            Directory.CreateDirectory(box);
+            try
+            {
+                using (var e = new Engine(data))
+                {
+                    Detection(e, box);
+                    var q = new Quarantine(data);
+                    QuarantineTests(e, q, box);
+                    MonitorTests(e, q, box);
+                }
+                DbTests(root);
+                UpdateTests(root);
+                CloudTests(root);
+                Screens(root, Path.Combine(root, "ui"));
+            }
+            finally { Directory.Delete(Lp.X(root).StartsWith(@"\\?\") ? root : @"\\?\" + root, true); }
+            Console.WriteLine(failed == 0 ? "TAT CA DAT" : failed + " LOI");
+            return failed;
+        }
+
+        static void Detection(Engine e, string box)
+        {
+            Check("tệp sạch", e.ScanBytes("a.txt", A("xin chao")).Level == Level.Clean);
+            Check("chuỗi thử nghiệm", e.ScanBytes("a.txt", A("x" + Engine.TestMarker)).Level == Level.Malicious);
+            Check("chuỗi thử trong zip lồng zip", e.ScanBytes("a.zip", Zip("b.zip", Zip("c.txt", A(Engine.TestMarker)))).Level == Level.Malicious);
+            Check("zip sạch", e.ScanBytes("a.zip", Zip("c.txt", A("ok"))).Level == Level.Clean);
+            Check("zip hỏng không gây lỗi", e.ScanBytes("a.zip", A("PK\x03\x04garbage")).Partial);
+            var amsi = e.ScanBytes("amsi.txt", A("AMSI Test Sample: " + string.Join("-", new[] { "7e72c3ce", "861b", "4339", "8740", "0ac1484c1386" })));
+            Check("AMSI/Defender nhận mẫu thử của Microsoft [" + amsi.Threat + "]", amsi.Threat == "Defender.PhatHien");
+            byte[] self = File.ReadAllBytes(Path.Combine(Environment.SystemDirectory, "where.exe"));
+            Check("exe đội lốt pdf", e.ScanBytes("hoadon.pdf", self).Level == Level.Suspicious);
+            Check("đuôi kép", e.ScanBytes("hoadon.pdf.exe", self).Level == Level.Suspicious);
+            Check("script tắt sao lưu chỉ là nghi ngờ", e.ScanBytes("a.bat", A("vssadmin.exe delete shadows /all")).Level == Level.Suspicious);
+            Check("bat thường là sạch", e.ScanBytes("a.bat", A("@echo off\r\ncopy a b")).Level == Level.Clean);
+            Check("file hệ thống sạch", e.ScanFile(Path.Combine(Environment.SystemDirectory, "notepad.exe")).Level == Level.Clean);
+            string f = Path.Combine(box, "h.bin"), list = Path.Combine(box, "list.csv");
+            File.WriteAllText(f, "noi dung bat ky");
+            File.WriteAllText(list, "\"" + Engine.HashFile(f).ToUpperInvariant() + "\",ten\r\nrac");
+            Check("nhập hash", e.Db.Import(list) == 1 && e.Db.Import(list) == 0);
+            Check("khớp hash", e.ScanFile(f).Threat == "Hash.MaDocDaBiet");
+            string eicHash = Path.Combine(box, "eic-hash.txt");
+            File.WriteAllText(eicHash, "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f");
+            e.Db.Import(eicHash);
+            byte[] eicar = Convert.FromBase64String("WDVPIVAlQEFQWzRcUFpYNTQoUF4pN0NDKTd9JEVJQ0FSLVNUQU5EQVJELUFOVElWSVJVUy1URVNULUZJTEUhJEgrSCo=");
+            Check("EICAR khớp hash (quét trong bộ nhớ, không ghi đĩa)", e.ScanBytes("eicar.com", eicar).Level == Level.Malicious);
+            Check("tệp không tồn tại là lỗi, không phải sạch", e.ScanFile(Path.Combine(box, "none")).Level == Level.Error);
+            string locked = Path.Combine(box, "locked");
+            using (new FileStream(locked, FileMode.Create, FileAccess.Write, FileShare.None)) Check("tệp bị khóa báo lỗi", e.ScanFile(locked).Level == Level.Error);
+
+            string deep = box; while (deep.Length < 330) deep = Path.Combine(deep, "thu-muc-rat-dai-0123456789");
+            Directory.CreateDirectory(Lp.X(deep)); string df = Path.Combine(deep, "sau.txt");
+            File.WriteAllText(Lp.X(df), "deep " + Engine.TestMarker);
+            var dj = new ScanJob(e); dj.Run(Targets.Walk(box)); ScanResult dr = dj.Found.FirstOrDefault(x => x.Path == df);
+            Check("quét được đường dẫn " + df.Length + " ký tự", dr != null);
+            var dq = new Quarantine(Path.Combine(box, "dq")); dq.Add(dr); bool gone = !File.Exists(Lp.X(df)); dq.Restore(dq.List()[0]);
+            Check("cách ly/khôi phục đường dẫn dài", gone && File.Exists(Lp.X(df)));
+
+            string[] sys = Directory.GetFiles(Environment.SystemDirectory, "*.exe").Take(150).ToArray();
+            var j = new ScanJob(e); var sw = Stopwatch.StartNew(); j.Run(sys);
+            Check("không báo nhầm trên " + j.Scanned + " tệp hệ thống (" + sw.ElapsedMilliseconds + " ms)", j.Scanned > 50 && j.Found.IsEmpty);
+        }
+
+        static void QuarantineTests(Engine e, Quarantine q, string box)
+        {
+            string f = Path.Combine(box, "Tệp có dấu.txt"), body = "abc " + Engine.TestMarker;
+            File.WriteAllText(f, body); File.SetAttributes(f, FileAttributes.ReadOnly);
+            var item = q.Add(e.ScanFile(f));
+            Check("cách ly xóa tệp gốc (kể cả chỉ đọc)", !File.Exists(f) && q.List().Count == 1);
+            File.WriteAllText(f, "khac");
+            bool refused = false; try { q.Restore(item); } catch (IOException) { refused = true; }
+            Check("khôi phục không ghi đè", refused && File.ReadAllText(f) == "khac" && q.List().Count == 1);
+            File.Delete(f); e.Allow(item.Sha256); q.Restore(q.List()[0]);
+            Check("khôi phục nguyên vẹn", File.ReadAllText(f) == body && q.List().Count == 0);
+            Check("tệp tin cậy không bị báo lại", e.ScanFile(f).Level == Level.Clean);
+            File.WriteAllText(f, "v2 " + Engine.TestMarker); var old = e.ScanFile(f); File.WriteAllText(f, "da doi");
+            refused = false; try { q.Add(old); } catch (IOException) { refused = true; }
+            Check("tệp đổi sau khi quét không bị xóa", refused && File.Exists(f) && q.List().Count == 0);
+            refused = false; try { q.Add(new ScanResult { Path = Path.Combine(Environment.SystemDirectory, "notepad.exe") }); } catch (IOException) { refused = true; }
+            Check("không đụng tới thư mục Windows", refused);
+        }
+
+        static void MonitorTests(Engine e, Quarantine q, string box)
+        {
+            string watch = Path.Combine(box, "watch"), outside = Path.Combine(box, "outside");
+            Directory.CreateDirectory(watch); Directory.CreateDirectory(outside);
+            var hits = new List<string>();
+            using (var m = new Monitor(e, q, new List<string> { watch }, false))
+            {
+                m.Detected += x => { lock (hits) hits.Add(Path.GetFileName(x.Result.Path) + ":" + (x.Item != null)); };
+                m.Info += s => Console.WriteLine("      info: " + s);
+                m.Start();
+                string f = Path.Combine(watch, "moi.cmd"), ok = Path.Combine(watch, "sach.cmd"), sus = Path.Combine(watch, "a.bat");
+                File.WriteAllText(f, "rt " + Engine.TestMarker); File.WriteAllText(ok, "sach"); File.WriteAllText(sus, "vssadmin delete shadows");
+                var sw = Stopwatch.StartNew();
+                Check("thời gian thực cách ly tệp mới", Wait(() => !File.Exists(f), 8000)); Console.WriteLine("      " + sw.ElapsedMilliseconds + " ms");
+                Check("nghi ngờ: cách ly trước rồi hỏi", Wait(() => { lock (hits) return hits.Contains("a.bat:True"); }, 5000) && !File.Exists(sus));
+                m.QuarantineSuspicious = false; File.WriteAllText(sus, "vssadmin delete shadows /q");
+                Check("nghi ngờ, tắt tùy chọn: chỉ hỏi", Wait(() => { lock (hits) return hits.Contains("a.bat:False"); }, 5000) && File.Exists(sus));
+                m.QuarantineSuspicious = true;
+                Check("tệp sạch còn nguyên", File.Exists(ok));
+                string d = Path.Combine(outside, "dir"); Directory.CreateDirectory(d);
+                File.WriteAllText(Path.Combine(d, "in.cmd"), "dir " + Engine.TestMarker); Directory.Move(d, Path.Combine(watch, "dir"));
+                Check("thư mục được chuyển vào", Wait(() => !File.Exists(Path.Combine(watch, "dir", "in.cmd")), 8000));
+
+                string exe = Path.Combine(outside, "mau.exe");
+                Compile("class P{static void Main(){System.Console.Title=\"" + Engine.TestMarker + "\";System.Threading.Thread.Sleep(60000);}}", exe);
+                using (var p = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true }))
+                {
+                    sw.Restart();
+                    bool killed = p.WaitForExit(10000);
+                    Check("dừng và cách ly chương trình đang chạy", killed && Wait(() => !File.Exists(exe), 5000)); Console.WriteLine("      " + sw.ElapsedMilliseconds + " ms");
+                    if (!killed) p.Kill();
+                }
+            }
+        }
+
+        static void DbTests(string root)
+        {
+            string file = Path.Combine(root, "t.db"), txt = Path.Combine(root, "t.txt");
+            var rnd = new Random(1); var known = new List<byte[]>();
+            using (var w = new StreamWriter(txt))
+                for (int i = 0; i < 300000; i++)
+                {
+                    var b = new byte[i % 2 == 0 ? 32 : 16]; rnd.NextBytes(b);
+                    if (i % 3000 < 2) known.Add(b);
+                    w.WriteLine(BitConverter.ToString(b).Replace("-", "").ToLowerInvariant());
+                }
+            using (var db = new HashDb(file))
+            {
+                Check("kho: nhập 300.000 mẫu", db.Import(txt) == 300000 && db.Count == 300000);
+                Check("kho: nhập lại không trùng", db.Import(txt) == 0 && db.Count == 300000);
+                var sw = Stopwatch.StartNew();
+                Check("kho: tìm thấy mọi mẫu đã nhập", known.All(db.Contains));
+                var x = new byte[32]; int wrong = 0; for (int i = 0; i < 2000; i++) { rnd.NextBytes(x); if (db.Contains(x)) wrong++; }
+                Check("kho: không khớp nhầm 2.000 hash lạ", wrong == 0);
+                Console.WriteLine("      " + (sw.Elapsed.TotalMilliseconds * 1000 / 2200).ToString("0") + " µs mỗi lần tra");
+                string csv = Path.Combine(root, "c.csv"), sha = new string('a', 64), imp = new string('b', 32);
+                File.WriteAllText(csv, "# \"first_seen\",\"sha256\"\n\"2026-12-17\", \"" + sha + "\", \"" + imp + "\", \"x.exe\"\n");
+                File.WriteAllBytes(Path.Combine(root, "c.zip"), Zip("full.csv", File.ReadAllBytes(csv)));
+                Check("kho: CSV nén chỉ lấy SHA-256", db.Import(Path.Combine(root, "c.zip")) == 1
+                    && db.Contains(Enumerable.Repeat((byte)0xAA, 32).ToArray()) && !db.Contains(Enumerable.Repeat((byte)0xBB, 16).ToArray()));
+            }
+            using (var db = new HashDb(file)) Check("kho: còn nguyên sau khi mở lại", db.Count == 300001 && db.Contains(known[0]));
+        }
+
+        static void UpdateTests(string root)
+        {
+            string data = Path.Combine(root, "upd"), sample = Path.Combine(root, "mau.bin");
+            File.WriteAllText(sample, "mau gia lap"); string sha = Engine.HashFile(sample);
+            var logs = new List<string>(); var urls = new List<string>();
+            using (var c = new Core(data))
+            {
+                c.Logged += logs.Add;
+                c.Updater.Fetch = (u, to) => { urls.Add(u); File.WriteAllText(to, sha); };
+                c.Updater.RunOnce(false);
+                Check("cập nhật: không có khóa thì chỉ dùng nguồn công khai", urls.Count == 1 && urls[0].StartsWith("https://malshare.com/"));
+                Check("cập nhật: mẫu mới nhận diện được ngay", c.Engine.ScanFile(sample).Level == Level.Malicious);
+                c.Key = "bi-mat-123"; urls.Clear(); c.Updater.RunOnce(false);
+                Check("cập nhật: có khóa thì tải MalwareBazaar, chưa đến hạn thì không tải lại", urls.Count == 1 && urls[0].Contains("/bi-mat-123/recent.csv"));
+                Check("khóa không lộ trong cài đặt và nhật ký", !File.ReadAllText(Path.Combine(data, "settings.txt")).Contains("bi-mat-123") && !logs.Any(l => l.Contains("bi-mat-123")) && c.Key == "bi-mat-123");
+                c.Updater.Fetch = (u, to) => { throw new System.Net.WebException("mat mang"); };
+                c.Updater.RunOnce(true);
+                Check("cập nhật: mất mạng không làm hỏng kho", c.Engine.HashCount == 1 && c.Updater.Status.Contains("mat mang"));
+            }
+            data = Path.Combine(root, "real");
+            using (var c = new Core(data))
+            {
+                c.Updater.RunOnce(false);
+                Check("cập nhật thật qua mạng [" + c.Updater.Status + ", " + c.Engine.HashCount + " mẫu]", c.Engine.HashCount > 0);
+                c.Key = "SAI-KHOA"; c.Updater.RunOnce(false);
+                Check("khóa sai được báo rõ", c.Updater.Status.Contains("khóa cập nhật không hợp lệ"));
+            }
+        }
+
+        static void CloudTests(string root)
+        {
+            // Phân tích phản hồi VirusTotal v3 (không gọi mạng).
+            string js = "{\"data\":{\"attributes\":{\"last_analysis_stats\":{\"harmless\":60,\"malicious\":57,\"suspicious\":1,\"undetected\":4}}}}";
+            Check("đám mây: đọc đúng số máy quét báo độc", Cloud.ParseMalicious(js) == 57);
+            Check("đám mây: không có số liệu thì coi là 0", Cloud.ParseMalicious("{}") == 0 && Cloud.ParseMalicious(null) == 0);
+
+            string data = Path.Combine(root, "cloud"), box = Path.Combine(root, "cloudbox");
+            Directory.CreateDirectory(box);
+            using (var c = new Core(data))
+            {
+                var hits = new List<string>();
+                c.Detected += f => { lock (hits) hits.Add(f.Result.Threat + ":" + (f.Item != null)); };
+                c.VtKey = "khoa-bi-mat-vt";
+                var seen = new List<string>();
+                c.Cloud.Fetch = (sha, key) => { lock (seen) seen.Add(sha); return new CloudResp { Status = 200, Body = js }; };
+
+                string bad = Path.Combine(box, "crack.bat");
+                File.WriteAllText(bad, "@echo off\r\necho vo hai");   // nội dung vô hại: engine nội bộ coi là sạch
+                Check("đám mây: engine nội bộ coi tệp này là sạch", c.Engine.ScanFile(bad).Level == Level.Clean);
+                Check("đám mây: VirusTotal báo độc thì cách ly tệp lạ",
+                    Wait(() => !File.Exists(bad), 8000) && c.Quarantine.List().Any(q => q.Threat.StartsWith("VirusTotal.")));
+                Check("đám mây: chỉ gửi mã hash, không gửi đường dẫn/nội dung",
+                    seen.Count >= 1 && seen[0].Length == 64 && !seen[0].Contains("crack"));
+                Check("đám mây: khóa VirusTotal không lộ trong cài đặt",
+                    !File.ReadAllText(Path.Combine(data, "settings.txt")).Contains("khoa-bi-mat-vt") && c.VtKey == "khoa-bi-mat-vt");
+
+                // Tệp trong thư mục Windows không bao giờ bị gửi đi tra cứu.
+                seen.Clear();
+                c.Engine.ScanFile(Path.Combine(Environment.SystemDirectory, "notepad.exe"));
+                Thread.Sleep(300);
+                Check("đám mây: tệp hệ thống không bị tra cứu", seen.Count == 0);
+
+                // VirusTotal chưa từng thấy (404): không kết luận là độc.
+                string unk = Path.Combine(box, "unknown.bat");
+                File.WriteAllText(unk, "@echo off\r\necho khac");
+                c.Cloud.Fetch = (sha, key) => new CloudResp { Status = 404, Body = "{}" };
+                c.Engine.ScanFile(unk);
+                Thread.Sleep(600);
+                Check("đám mây: VirusTotal chưa biết thì để nguyên tệp", File.Exists(unk));
+
+                // Không có khóa thì không tra cứu gì cả.
+                seen.Clear();
+                c.VtKey = "";
+                c.Cloud.Fetch = (sha, key) => { lock (seen) seen.Add(sha); return new CloudResp { Status = 200, Body = js }; };
+                string noKey = Path.Combine(box, "nokey.bat");
+                File.WriteAllText(noKey, "@echo off\r\necho n");
+                c.Engine.ScanFile(noKey);
+                Thread.Sleep(300);
+                Check("đám mây: không có khóa thì không gửi gì", seen.Count == 0 && File.Exists(noKey));
+            }
+        }
+
+        static void Shot(Form f, string name)
+        {
+            Application.DoEvents();
+            using (var b = new Bitmap(f.Width, f.Height)) { f.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name + ".png")); }
+        }
+
+        // Dựng giao diện thật và chụp từng trang vào tests\out.
+        static void Screens(string root, string data)
+        {
+            Application.EnableVisualStyles();
+            var bf = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            string sample = Path.Combine(root, "scan"); Directory.CreateDirectory(sample);
+            string a = Path.Combine(sample, "mau-thu.txt"), b2 = Path.Combine(sample, "xoa-backup.bat");
+            File.WriteAllText(a, "ui " + Engine.TestMarker); File.WriteAllText(b2, "vssadmin delete shadows");
+            using (var core = new Core(data))
+            {
+                using (var form = new MainForm(core))
+                {
+                    form.ShowInTaskbar = false; form.Show();
+                    typeof(MainForm).GetMethod("StartScan", bf).Invoke(form, new object[] { "Quét thử", Targets.Walk(sample) });
+                    var until = DateTime.Now.AddSeconds(3);
+                    while (DateTime.Now < until) { Application.DoEvents(); Thread.Sleep(20); }
+                    Check("giao diện hiển thị 2 phát hiện", ((ListView)typeof(MainForm).GetField("found", bf).GetValue(form)).Items.Count == 2);
+                    for (int i = 0; i < 4; i++) { form.ShowPage(i); Shot(form, "page" + i); }
+                    form.Close();
+                }
+                var r = core.Engine.ScanFile(a); var f1 = new Finding { Result = r, Item = core.Quarantine.Add(r) };
+                using (var al = new AlertForm(core, f1)) { al.Show(); al.SetWaiting(3); Shot(al, "alert1"); al.Close(); }
+                Check("đóng cảnh báo mà không trả lời: vẫn cách ly", !File.Exists(a) && core.Quarantine.List().Count == 1);
+                Check("chọn khôi phục và tin cậy", AlertForm.Apply(core, f1, Choice.Trust) == null && File.Exists(a) && core.Engine.ScanFile(a).Level == Level.Clean);
+                var f2 = new Finding { Result = core.Engine.ScanFile(b2) };
+                using (var al = new AlertForm(core, f2)) { al.Show(); Shot(al, "alert2"); al.Close(); }
+                Check("chọn cách ly", AlertForm.Apply(core, f2, Choice.Keep) == null && !File.Exists(b2));
+                var item = core.Quarantine.List()[0];
+                Check("chọn xóa vĩnh viễn", AlertForm.Apply(core, new Finding { Result = f2.Result, Item = item }, Choice.Delete) == null && core.Quarantine.List().Count == 0);
+            }
+        }
+    }
+}

@@ -1,0 +1,123 @@
+# justAV
+
+Công cụ kiểm tra mã độc nhẹ, chạy ngầm, dành cho máy Windows không có antivirus khác hoặc cần thêm một lớp kiểm tra. **Không tương đương Microsoft Defender và không chặn được mọi mã độc.** Máy nào chạy được Defender thì nên giữ Defender.
+
+Cần Windows 10/11 hoặc Windows Server 2016 trở lên, có .NET Framework 4.8.
+
+## Cài đặt
+
+Mở `justAV.exe` rồi nhấn **Cài vào máy này**, hoặc dùng dòng lệnh (không cần quyền quản trị, cài theo từng tài khoản Windows):
+
+```powershell
+.\justAV.exe /install
+```
+
+Triển khai nhiều máy, không hiện cửa sổ, kèm khóa cập nhật:
+
+```powershell
+.\justAV.exe /install /quiet /key:KHOA_CUA_BAN
+```
+
+Lỗi khi cài im lặng được ghi vào `%LOCALAPPDATA%\justAV\log.txt`. Gỡ trong **Settings → Apps**, hoặc `justAV.exe /uninstall`.
+
+## Cập nhật dữ liệu mã độc (bắt buộc nếu máy không có Defender)
+
+Kho mẫu ban đầu **trống**. Chưa có khóa thì gần như không nhận ra mã độc nào.
+
+1. Đăng ký khóa miễn phí tại <https://auth.abuse.ch/>. Hãy đọc điều khoản nếu dùng cho công ty.
+2. Trong justAV: **Khóa cập nhật…**, dán khóa, **Lưu và cập nhật**. Từ đó ứng dụng tải danh sách mẫu mới của MalwareBazaar mỗi giờ (danh sách gồm mẫu trong 48 giờ gần nhất).
+3. Để có cả mẫu cũ: đăng nhập <https://bazaar.abuse.ch/export/>, tải bản **full** SHA-256 rồi dùng **Nhập danh sách hash…** (nhận .txt, .csv, .md5, .zip). 1 triệu mẫu chiếm khoảng 8 MB đĩa.
+
+Nguồn công khai MalShare được tải mỗi ngày mà không cần khóa, nhưng chỉ có khoảng chục mẫu.
+
+**Máy không có mạng / nhiều máy:** sau khi nạp dữ liệu ở một máy, chép `%LOCALAPPDATA%\justAV\hashes.db` đặt cạnh `justAV.exe` trước khi cài lần đầu ở máy khác.
+
+**Thêm nguồn riêng:** tạo `%LOCALAPPDATA%\justAV\sources.txt`, mỗi dòng `SỐ_GIỜ https://...` (có thể dùng `{KEY}` trong URL).
+
+## Cách xử lý
+
+| Phát hiện | Hành động |
+|---|---|
+| Trùng mẫu đã biết, hoặc Defender (nếu có) xác định | Cách ly ngay, rồi hỏi: giữ / khôi phục và tin cậy / xóa |
+| Đáng ngờ theo dấu hiệu, là tệp mới | Cách ly, rồi hỏi (tắt được ở Tổng quan) |
+| Đáng ngờ, chương trình đang chạy | Hỏi trước, vì tắt nhầm có thể mất việc đang làm |
+
+Không trả lời thì tệp đã cách ly vẫn nằm trong cách ly.
+
+## Giới hạn
+
+- So mã hash chỉ nhận ra **đúng tệp đã biết**; chỉ cần đổi một byte là thoát. Mã độc mới hoặc nhắm riêng vào bạn thường sẽ lọt.
+- Chạy ở user-mode: phản ứng sau khi tệp xuất hiện hoặc chương trình đã chạy (khoảng nửa giây trở lên), không chặn trước.
+- Không phát hiện mã độc chỉ trong bộ nhớ, rootkit, trang web lừa đảo.
+- Tệp trên 16 MB: so hash toàn bộ, chỉ kiểm tra dấu hiệu ở 16 MB đầu. RAR, 7z, ISO, ZIP có mật khẩu không được giải nén.
+- Không xử lý tệp trong thư mục Windows. Mã độc chạy cùng tài khoản hoặc có quyền quản trị có thể tắt ứng dụng.
+- Exe chưa có chữ ký số nên có thể bị SmartScreen cảnh báo.
+
+## Biên dịch và kiểm thử
+
+Dùng trình biên dịch có sẵn trong Windows:
+
+```powershell
+.\build.cmd
+.\build.cmd test
+```
+
+Kiểm thử chỉ dùng mẫu vô hại, cần mạng, và có thể tạo mục "AMSI Test" trong lịch sử Defender.
+
+---
+
+## Bộ cài một tệp (justAV-Setup.exe)
+
+`dist\justAV-Setup.exe` (cũng có trong mỗi bản phát hành trên GitHub) tự bung `justAV.exe` + kho hash rồi cài. Dựng lại bộ cài sau khi build:
+
+```powershell
+.\build.cmd
+.\installer\build-installer.cmd
+```
+
+`installer\Installer.cs` nhúng `justAV.exe`, `hashes.db`, `sources.txt` làm tài nguyên rồi chạy `justAV.exe /install`.
+
+- Cài im lặng nhiều máy kèm khóa: `"justAV-Setup.exe" /quiet /key:KHOA_CUA_BAN`
+- Khóa được mã hóa theo tài khoản Windows của từng máy (DPAPI), **không** nhúng sẵn trong bộ cài.
+
+## Cập nhật ứng dụng qua GitHub Releases
+
+justAV tự hỏi <https://github.com/nhdthnh/justAV/releases/latest> 20 giây sau khi khởi động rồi cứ 6 giờ một lần (nút **Kiểm tra phiên bản mới** ở Tổng quan, hoặc menu khay, để hỏi ngay).
+
+- Có bản mới hơn thì tải tệp `justAV.exe` đính kèm bản phát hành, kiểm tra **mã SHA-256 do GitHub cung cấp**, kiểm tra tên + phiên bản chương trình, rồi chạy `justAV.exe /install /quiet`: bản đang chạy thoát, bản mới chép đè vào `%LOCALAPPDATA%\Programs\justAV` và khởi động lại. Cách ly, khóa, kho hash, cài đặt được giữ nguyên.
+- Bỏ chọn **Tự động tải và cài phiên bản justAV mới** nếu muốn tự quyết; khi đó chỉ có thông báo.
+- Chỉ tải từ máy chủ GitHub qua HTTPS. Exe chưa ký số, nên ai chiếm được tài khoản GitHub của repo cũng phát hành được bản giả — hãy bật xác thực hai lớp cho tài khoản.
+
+### Phát hành phiên bản mới
+
+1. Tăng `Program.Version` trong `src/Agent.cs` (ví dụ `2.2.0`), commit, đẩy lên `main`.
+2. Tạo và đẩy tag trùng phiên bản:
+
+```powershell
+git tag v2.2.0
+git push origin v2.2.0
+```
+
+GitHub Actions (`.github/workflows/release.yml`) build và tạo Release kèm `justAV.exe` và `justAV-Setup.exe`. Tag không khớp phiên bản thì workflow báo lỗi, không phát hành.
+
+**Chuyển từ bản cũ "Lá Chắn":** cài justAV sẽ tự tắt và gỡ LaChanAV, chuyển dữ liệu `%LOCALAPPDATA%\LaChanAV` sang `%LOCALAPPDATA%\justAV`.
+
+## Khóa cập nhật abuse.ch
+
+Nếu khóa báo lỗi **"Email address not confirmed"**: mở email abuse.ch và bấm link xác nhận tài khoản, sau đó khóa mới tải được dữ liệu. Không bao giờ ghi khóa vào tệp dùng chung — mỗi máy tự nhập một lần.
+
+## Đối chiếu đám mây VirusTotal (bắt được cả mã độc trong crack)
+
+Kho nội bộ chỉ biết mẫu đã có. Để bắt những tệp lạ — nhất là mã độc đi kèm crack — justAV đối chiếu **mã hash SHA-256** của tệp với khoảng 70 chương trình diệt virus trên VirusTotal.
+
+- Mở justAV → **"Khóa VirusTotal…"** → dán khóa API miễn phí (lấy tại `virustotal.com` → *my-apikey*) → Lưu.
+- Chỉ **mã hash** được gửi đi, không bao giờ gửi nội dung tệp hay đường dẫn. Khóa mã hóa theo tài khoản Windows (DPAPI).
+- Chỉ tệp **có thể chạy, chưa ký số đáng tin, nằm ngoài thư mục Windows** mới được tra cứu. Tệp đã ký số tin cậy thì bỏ qua.
+- Có giới hạn nhịp (~4 lượt/phút, ~450/ngày) và bộ nhớ đệm 14 ngày (`vtcache.txt`) để hợp gói miễn phí.
+- Khi từ **4 máy quét trở lên** báo độc, tệp bị **cách ly ngay rồi hỏi ý kiến** như phát hiện thường (`VirusTotal.<số>`); VirusTotal chưa biết (404) thì để nguyên.
+
+**Giới hạn:** đây vẫn là máy quét theo hash + đối chiếu đám mây, **không** giám sát hành vi. Crack bị nén mà VirusTotal chưa thấy, hoặc mẫu vừa chỉnh sửa, vẫn có thể lọt. Và crack thường bắt người dùng tắt antivirus/chạy quyền admin — không công cụ nào cứu được bước đó.
+
+## Kiểm thử trong máy ảo
+
+Thư mục `Kiem thu VM` có script kiểm thử **an toàn bằng EICAR** (không phải virus thật, không thể lây). Xem `Kiem thu VM\README-VM.md`. Luôn **tắt mạng máy ảo** trước khi chạy.

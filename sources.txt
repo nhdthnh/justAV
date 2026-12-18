@@ -1,0 +1,3 @@
+﻿# Nguon bo sung cap nhat hash. Moi dong: SO_GIO<space>URL   (co the dung {KEY}).
+# Vi du nguon noi bo cua cong ty (bo dau # de dung):
+# 6 https://noi-bo.cong-ty/malware-hashes.txt

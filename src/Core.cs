@@ -1,0 +1,300 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Runtime;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+
+namespace JustAV
+{
+    /// <summary>Phần chạy ngầm, không phụ thuộc cửa sổ nào.</summary>
+    public class Core : IDisposable
+    {
+        public readonly string DataDir;
+        public readonly Engine Engine;
+        public readonly Quarantine Quarantine;
+        public readonly Updater Updater;
+        public readonly Cloud Cloud;
+        public readonly AppUpdate AppUpdate;
+        /// <summary>Phiên bản trước nếu lần chạy này là ngay sau khi cập nhật, ngược lại null.</summary>
+        public readonly string UpdatedFrom;
+        public Monitor Monitor;
+        readonly Dictionary<string, string> settings = new Dictionary<string, string>();
+        readonly object logLock = new object();
+
+        public event Action<string> Logged;
+        public event Action<Finding> Detected;
+
+        public Core(string dataDir)
+        {
+            DataDir = dataDir;
+            Directory.CreateDirectory(dataDir);
+            // Kho hash đặt cạnh exe được dùng làm dữ liệu ban đầu (máy không có mạng, triển khai nhiều máy).
+            foreach (string name in new[] { "hashes.db", "sources.txt" })
+            {
+                string seed = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name), own = Path.Combine(dataDir, name);
+                if (File.Exists(seed) && !File.Exists(own)) File.Copy(seed, own);
+            }
+            if (File.Exists(SettingsFile))
+                foreach (string l in File.ReadAllLines(SettingsFile))
+                { int i = l.IndexOf('='); if (i > 0) settings[l.Substring(0, i)] = l.Substring(i + 1); }
+            TrimLog();
+            Engine = new Engine(dataDir);
+            Quarantine = new Quarantine(dataDir);
+            Updater = new Updater(this);
+            Cloud = new Cloud(this) { OnMalicious = OnCloudMalicious };
+            Engine.CloudCheck = Cloud.Check;
+            Cloud.Start();
+            AppUpdate = new AppUpdate(this);
+            string was = Get("version", "");
+            if (was != Program.Version)
+            {
+                if (was != "") { UpdatedFrom = was; Log("Cập nhật ứng dụng", "Đã cập nhật từ " + was + " lên " + Program.Version); }
+                Set("version", Program.Version);
+            }
+            AppUpdate.Cleanup();
+        }
+
+        // ---------- Cài đặt ----------
+        string SettingsFile { get { return Path.Combine(DataDir, "settings.txt"); } }
+        public string Get(string k, string def) { lock (settings) { string v; return settings.TryGetValue(k, out v) ? v : def; } }
+        public bool Flag(string k) { return Get(k, "1") != "0"; }
+        public void Set(string k, string v)
+        {
+            lock (settings)
+            {
+                settings[k] = v;
+                File.WriteAllLines(SettingsFile, settings.Select(x => x.Key + "=" + x.Value));
+            }
+        }
+        public string Key
+        {
+            get
+            {
+                string v = Get("authKey", "");
+                if (v == "") return "";
+                try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(v), null, DataProtectionScope.CurrentUser)); }
+                catch (CryptographicException) { return ""; }
+                catch (FormatException) { return ""; }
+            }
+            set { Set("authKey", value == "" ? "" : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser))); }
+        }
+        /// <summary>Khóa API VirusTotal, mã hóa theo tài khoản Windows như khóa cập nhật.</summary>
+        public string VtKey
+        {
+            get
+            {
+                string v = Get("vtKey", "");
+                if (v == "") return "";
+                try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(v), null, DataProtectionScope.CurrentUser)); }
+                catch (CryptographicException) { return ""; }
+                catch (FormatException) { return ""; }
+            }
+            set { Set("vtKey", value == "" ? "" : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser))); }
+        }
+
+        // ---------- Bảo vệ ----------
+        public void SetRealtime(bool on)
+        {
+            if (Monitor != null) { Monitor.Dispose(); Monitor = null; }
+            if (on)
+            {
+                var m = new Monitor(Engine, Quarantine) { QuarantineSuspicious = Flag("quarantineSuspicious") };
+                m.Info += s => Log("Thông tin", s);
+                m.Detected += OnDetected;
+                m.Start();
+                Monitor = m;
+            }
+            Log("Bảo vệ", on ? "Bật bảo vệ thời gian thực" : "Tắt bảo vệ thời gian thực");
+        }
+
+        void OnDetected(Finding f)
+        {
+            Log(f.Item != null ? "Đã cách ly" : f.Result.Level == Level.Malicious ? "Mã độc chưa cách ly" : "Nghi ngờ",
+                f.Result.Threat + " – " + f.Result.Path + " – " + f.Result.Detail + (f.Error == null ? "" : " – " + f.Error));
+            var h = Detected; if (h != null) h(f);
+        }
+
+        /// <summary>VirusTotal kết luận một tệp lạ là mã độc: cách ly ngay rồi báo để người dùng quyết định.</summary>
+        void OnCloudMalicious(string path, string sha, int mal)
+        {
+            var r = new ScanResult
+            {
+                Path = path, Sha256 = sha, Level = Level.Malicious, Threat = "VirusTotal." + mal,
+                Detail = mal + " chương trình diệt virus trên VirusTotal xác định tệp này là mã độc"
+            };
+            QItem item = null; string error = null;
+            try { item = Quarantine.Add(r); }
+            catch (IOException ex) { error = ex.Message; }
+            catch (UnauthorizedAccessException ex) { error = ex.Message; }
+            if (error != null && !File.Exists(Lp.X(path))) return; // luồng khác đã xử lý xong
+            OnDetected(new Finding { Result = r, Item = item, Error = error });
+        }
+
+        [DllImport("wscapi.dll")] static extern int WscGetSecurityProviderHealth(int provider, out int health);
+        /// <summary>Windows có báo một antivirus chính đang hoạt động không. Windows Server không có dịch vụ này: coi như không.</summary>
+        public static bool HasOtherAntivirus()
+        {
+            try { int h; return WscGetSecurityProviderHealth(4, out h) == 0 && h == 0; }
+            catch (DllNotFoundException) { return false; }
+            catch (EntryPointNotFoundException) { return false; }
+        }
+
+        // ---------- Bộ nhớ ----------
+        [DllImport("psapi.dll")] static extern bool EmptyWorkingSet(IntPtr h);
+        public static void TrimMemory()
+        {
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+            using (var p = Process.GetCurrentProcess()) EmptyWorkingSet(p.Handle);
+        }
+
+        // ---------- Nhật ký ----------
+        public string LogFile { get { return Path.Combine(DataDir, "log.txt"); } }
+        public void Log(string what, string detail)
+        {
+            string line = DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss") + "\t" + what + "\t" + detail.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+            lock (logLock) try { File.AppendAllText(LogFile, line + Environment.NewLine); } catch (IOException) { }
+            var h = Logged; if (h != null) h(line);
+        }
+        void TrimLog()
+        {
+            if (!File.Exists(LogFile) || new FileInfo(LogFile).Length < 1000000) return;
+            var all = File.ReadAllLines(LogFile);
+            File.WriteAllLines(LogFile, all.Skip(Math.Max(0, all.Length - 1000)));
+        }
+
+        public void Dispose()
+        {
+            Updater.Dispose();
+            AppUpdate.Dispose();
+            Cloud.Dispose();
+            if (Monitor != null) Monitor.Dispose();
+        }
+    }
+
+    /// <summary>Tải danh sách hash mã độc mới theo lịch. Chỉ tải danh sách, không tải mẫu mã độc.</summary>
+    public class Updater : IDisposable
+    {
+        public class Source { public double Hours; public string Url; public string Name { get { return new Uri(Url.Replace("{KEY}", "KEY")).Host; } } }
+        const long MaxDownload = 400L * 1024 * 1024;
+
+        readonly Core core;
+        readonly ManualResetEvent stop = new ManualResetEvent(false);
+        readonly AutoResetEvent wake = new AutoResetEvent(false);
+        readonly Dictionary<string, DateTime> nextTry = new Dictionary<string, DateTime>();
+        bool force;
+        public volatile string Status = "Chưa cập nhật";
+        /// <summary>Thay được trong kiểm thử: (url, tệp đích).</summary>
+        public Action<string, string> Fetch = Download;
+
+        public Updater(Core c) { core = c; }
+
+        public void Start() { new Thread(Loop) { IsBackground = true, Name = "update" }.Start(); }
+        public void Now() { force = true; wake.Set(); }
+
+        public List<Source> Sources()
+        {
+            var l = new List<Source>
+            {
+                new Source { Hours = 1, Url = "https://mb-api.abuse.ch/v2/files/exports/{KEY}/recent.csv" },
+                new Source { Hours = 24, Url = "https://malshare.com/daily/malshare.current.sha256.txt" }
+            };
+            string f = Path.Combine(core.DataDir, "sources.txt");
+            if (File.Exists(f))
+                foreach (string raw in File.ReadAllLines(f))
+                {
+                    string[] p = raw.Trim().Split(new[] { ' ', '\t' }, 2, StringSplitOptions.RemoveEmptyEntries);
+                    double h; Uri u;
+                    if (p.Length == 2 && double.TryParse(p[0], NumberStyles.Float, CultureInfo.InvariantCulture, out h)
+                        && Uri.TryCreate(p[1].Replace("{KEY}", "KEY"), UriKind.Absolute, out u) && u.Scheme == "https")
+                        l.Add(new Source { Hours = Math.Max(1, h), Url = p[1] });
+                }
+            return l;
+        }
+
+        void Loop()
+        {
+            if (stop.WaitOne(5000)) return;
+            while (true)
+            {
+                bool f = force; force = false;
+                try { RunOnce(f); }
+                catch (Exception ex) { Status = "Lỗi cập nhật: " + ex.Message; core.Log("Cập nhật", Status); } // luồng nền không được chết
+                if (WaitHandle.WaitAny(new WaitHandle[] { stop, wake }, 5 * 60 * 1000) == 0) return;
+            }
+        }
+
+        public void RunOnce(bool all)
+        {
+            string key = core.Key; bool did = false;
+            foreach (var s in Sources())
+            {
+                if (stop.WaitOne(0)) return;
+                if (s.Url.Contains("{KEY}") && key == "") continue;
+                DateTime last, retry;
+                DateTime.TryParse(core.Get("last:" + Id(s), ""), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out last);
+                if (!all && DateTime.UtcNow < last.AddHours(s.Hours) && last <= DateTime.UtcNow) continue;
+                if (!all && nextTry.TryGetValue(s.Url, out retry) && DateTime.UtcNow < retry) continue;
+                string tmp = Path.Combine(core.DataDir, "download.tmp");
+                Status = "Đang cập nhật từ " + s.Name + "…";
+                did = true;
+                try
+                {
+                    Fetch(s.Url.Replace("{KEY}", Uri.EscapeDataString(key)), tmp);
+                    long n = core.Engine.Db.Import(tmp);
+                    core.Set("last:" + Id(s), DateTime.UtcNow.ToString("o"));
+                    Status = "Cập nhật lúc " + DateTime.Now.ToString("HH:mm dd/MM");
+                    core.Log("Cập nhật", s.Name + ": thêm " + n.ToString("N0") + " mẫu mới");
+                }
+                catch (Exception ex)
+                {
+                    if (!(ex is WebException || ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)) throw;
+                    var we = ex as WebException; var hr = we == null ? null : we.Response as HttpWebResponse;
+                    string why = hr != null && (int)hr.StatusCode == 401 ? "khóa cập nhật không hợp lệ" : ex.Message;
+                    nextTry[s.Url] = DateTime.UtcNow.AddMinutes(30);
+                    Status = "Không cập nhật được từ " + s.Name + ": " + why;
+                    core.Log("Cập nhật", Status); // không bao giờ ghi URL vì có chứa khóa
+                }
+                finally { File.Delete(tmp); }
+            }
+            if (did) Core.TrimMemory();
+        }
+
+        static string Id(Source s)
+        {
+            using (var h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(s.Url)), 0, 6).Replace("-", "");
+        }
+
+        static void Download(string url, string to)
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            var q = (HttpWebRequest)WebRequest.Create(url);
+            q.UserAgent = "justAV/" + Program.Version;
+            q.Timeout = 60000; q.ReadWriteTimeout = 60000;
+            q.AutomaticDecompression = DecompressionMethods.GZip;
+            using (var r = q.GetResponse())
+            {
+                if (r.ResponseUri.Scheme != "https") throw new InvalidDataException("Máy chủ chuyển hướng sang kết nối không an toàn.");
+                using (var i = r.GetResponseStream())
+                using (var o = new FileStream(to, FileMode.Create, FileAccess.Write))
+                {
+                    var b = new byte[65536]; int n; long total = 0;
+                    while ((n = i.Read(b, 0, b.Length)) > 0)
+                    {
+                        if ((total += n) > MaxDownload) throw new InvalidDataException("Dữ liệu tải về quá lớn.");
+                        o.Write(b, 0, n);
+                    }
+                }
+            }
+        }
+
+        public void Dispose() { stop.Set(); }
+    }
+}

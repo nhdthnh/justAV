@@ -1,0 +1,375 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+[assembly: AssemblyTitle("justAV")]
+[assembly: AssemblyProduct("justAV")]
+[assembly: AssemblyVersion(JustAV.Program.Version + ".0")]
+[assembly: AssemblyFileVersion(JustAV.Program.Version + ".0")]
+
+namespace JustAV
+{
+    static class Program
+    {
+        /// <summary>Phiên bản ứng dụng (Major.Minor.Build). Tag release trên GitHub phải là "v" + Version.</summary>
+        public const string Version = "2.1.0";
+        const string ShowName = "justAV.Show", ExitName = "justAV.Exit", MutexName = "justAV.SingleInstance";
+        public static string DefaultData
+        { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "justAV"); } }
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            string cmd = args.Length == 0 ? "" : args[0].TrimStart('/', '-').ToLowerInvariant();
+            bool quiet = args.Any(a => a.TrimStart('/', '-').Equals("quiet", StringComparison.OrdinalIgnoreCase));
+            string key = args.Where(a => a.StartsWith("/key:", StringComparison.OrdinalIgnoreCase)).Select(a => a.Substring(5)).FirstOrDefault();
+            if (cmd == "install" || cmd == "uninstall")
+            {
+                try { if (cmd == "install") Setup.Install(quiet, key); else Setup.Uninstall(quiet); return 0; }
+                catch (Exception ex)
+                {
+                    if (!(ex is IOException || ex is UnauthorizedAccessException)) throw;
+                    Directory.CreateDirectory(DefaultData);
+                    File.AppendAllText(Path.Combine(DefaultData, "log.txt"), DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss") + "\tSetup\t" + ex.Message + Environment.NewLine);
+                    if (!quiet) MessageBox.Show(ex.Message, "justAV", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return 1;
+                }
+            }
+            if (cmd == "setvtkey" && args.Length >= 2)
+            {
+                // Đặt khóa VirusTotal (mã hóa DPAPI) cho triển khai im lặng/kiểm thử. Bản đang chạy cần khởi động lại để nhận.
+                using (var c = new Core(DefaultData)) c.VtKey = args[1];
+                return 0;
+            }
+            if (cmd == "import" && args.Length >= 3)
+            {
+                try
+                {
+                    string outp = Path.GetFullPath(args[2]);
+                    Directory.CreateDirectory(Path.GetDirectoryName(outp));
+                    using (var db = new HashDb(outp)) db.Import(Path.GetFullPath(args[1]));
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    if (!(ex is IOException || ex is UnauthorizedAccessException || ex is InvalidDataException)) throw;
+                    return 1;
+                }
+            }
+            bool first;
+            using (var mutex = new Mutex(true, MutexName, out first))
+            using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowName))
+            using (var exit = new EventWaitHandle(false, EventResetMode.AutoReset, ExitName))
+            {
+                if (!first) { show.Set(); return 0; }
+                exit.Reset();
+                using (var core = new Core(DefaultData))
+                using (var agent = new Agent(core, show, exit))
+                {
+                    core.SetRealtime(core.Flag("realtime"));
+                    core.Updater.Start();
+                    core.AppUpdate.Start();
+                    if (cmd != "minimized") agent.Reveal(0);
+                    Application.Run(agent);
+                }
+            }
+            return 0;
+        }
+
+        /// <summary>Yêu cầu bản đang chạy thoát và chờ nó xong.</summary>
+        public static void StopRunning() { StopRunning(ExitName, MutexName); }
+
+        /// <summary>Dùng chung cho bản cũ "Lá Chắn" (LaChanAV.Exit / LaChanAV.SingleInstance).</summary>
+        public static void StopRunning(string exitName, string mutexName)
+        {
+            EventWaitHandle e;
+            if (!EventWaitHandle.TryOpenExisting(exitName, out e)) return;
+            using (e) e.Set();
+            for (int i = 0; i < 75; i++)
+            {
+                Mutex m;
+                if (!Mutex.TryOpenExisting(mutexName, out m)) { Thread.Sleep(300); return; } // chờ tiến trình nhả tệp exe
+                m.Dispose();
+                Thread.Sleep(200);
+            }
+            throw new IOException("justAV đang chạy và không chịu thoát. Hãy thoát từ khay hệ thống rồi thử lại.");
+        }
+    }
+
+    /// <summary>Biểu tượng khay hệ thống. Cửa sổ chính chỉ được tạo khi cần và hủy khi đóng để trả lại RAM.</summary>
+    public class Agent : ApplicationContext
+    {
+        readonly Core core;
+        readonly Control ui = new Control();
+        readonly NotifyIcon tray = new NotifyIcon();
+        readonly System.Windows.Forms.Timer trim = new System.Windows.Forms.Timer { Interval = 15000 };
+        readonly Queue<Finding> queue = new Queue<Finding>();
+        readonly Icon icon = Theme.MakeIcon();
+        readonly RegisteredWaitHandle waitShow, waitExit;
+        MainForm form;
+        AlertForm alert;
+        int lastScanned = -1;
+
+        public Agent(Core core, WaitHandle show, WaitHandle exit)
+        {
+            this.core = core;
+            IntPtr force = ui.Handle; // để chuyển lệnh về luồng giao diện
+            tray.Icon = icon; tray.Text = "justAV"; tray.Visible = true;
+            tray.DoubleClick += (s, e) => Reveal(0);
+            var menu = new ContextMenu();
+            menu.MenuItems.Add("Mở justAV", (s, e) => Reveal(0));
+            menu.MenuItems.Add("Quét nhanh", (s, e) => { Reveal(1); form.StartQuick(); });
+            menu.MenuItems.Add("Cập nhật ngay", (s, e) => core.Updater.Now());
+            menu.MenuItems.Add("Kiểm tra phiên bản mới", (s, e) => { Reveal(0); form.CheckAppUpdate(); });
+            menu.MenuItems.Add("-");
+            menu.MenuItems.Add("Thoát (ngừng bảo vệ)", (s, e) => Quit());
+            tray.ContextMenu = menu;
+            core.Detected += f => Ui(() => { queue.Enqueue(f); NextAlert(); });
+            core.AppUpdate.Available += r => Ui(() =>
+            {
+                tray.BalloonTipClicked -= OpenOverview; tray.BalloonTipClicked += OpenOverview;
+                tray.ShowBalloonTip(10000, "Có phiên bản justAV mới: " + r.Version, core.AppUpdate.AutoInstall ? "Đang tải và cài đặt…" : "Mở justAV để cập nhật.", ToolTipIcon.Info);
+            });
+            if (core.UpdatedFrom != null)
+                tray.ShowBalloonTip(8000, "justAV đã được cập nhật", "Từ bản " + core.UpdatedFrom + " lên " + Program.Version + ".", ToolTipIcon.Info);
+            // Trả lại RAM sau khi có hoạt động và không có cửa sổ nào mở.
+            trim.Tick += (s, e) =>
+            {
+                int n = core.Monitor == null ? 0 : core.Monitor.Scanned;
+                if (form == null && alert == null && n != lastScanned) { lastScanned = n; Core.TrimMemory(); }
+            };
+            trim.Start();
+            waitShow = ThreadPool.RegisterWaitForSingleObject(show, (o, t) => Ui(() => Reveal(0)), null, -1, false);
+            waitExit = ThreadPool.RegisterWaitForSingleObject(exit, (o, t) => Ui(Quit), null, -1, true);
+        }
+
+        void OpenOverview(object s, EventArgs e) { Reveal(0); }
+
+        void Ui(Action a)
+        {
+            try { ui.BeginInvoke(a); }
+            catch (InvalidOperationException) { } // đang thoát
+        }
+
+        public void Reveal(int page)
+        {
+            if (form == null)
+            {
+                form = new MainForm(core) { Icon = icon };
+                form.FormClosed += (s, e) => { form.Dispose(); form = null; lastScanned = -1; };
+            }
+            form.ShowPage(page);
+            form.Show();
+            if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal;
+            form.Activate();
+        }
+
+        void NextAlert()
+        {
+            if (alert != null) { alert.SetWaiting(queue.Count); return; }
+            if (queue.Count == 0) return;
+            alert = new AlertForm(core, queue.Dequeue()) { Icon = icon };
+            alert.SetWaiting(queue.Count);
+            alert.FormClosed += (s, e) =>
+            {
+                var a = alert; alert = null;
+                if (a.ApplyToAll) while (queue.Count > 0) AlertForm.Apply(core, queue.Dequeue(), a.Choice);
+                a.Dispose(); lastScanned = -1;
+                if (form != null) form.RefreshQuarantine();
+                NextAlert();
+            };
+            alert.Show();
+        }
+
+        void Quit()
+        {
+            tray.Visible = false;
+            if (form != null) form.Close();
+            ExitThread();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { waitShow.Unregister(null); waitExit.Unregister(null); trim.Dispose(); tray.Dispose(); ui.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
+
+    public enum Choice { Keep, Trust, Delete }
+
+    /// <summary>Hộp thoại hỏi ý kiến. Không chiếm bàn phím; chưa trả lời thì tệp vẫn nằm trong cách ly.</summary>
+    public class AlertForm : Form
+    {
+        public Choice Choice = Choice.Keep;
+        readonly Core core;
+        readonly Finding f;
+        readonly CheckBox all = new CheckBox { Dock = DockStyle.Top, Height = 30, Visible = false };
+        public bool ApplyToAll { get { return all.Visible && all.Checked; } }
+
+        public AlertForm(Core core, Finding f)
+        {
+            this.core = core; this.f = f;
+            bool held = f.Item != null, bad = f.Result.Level == Level.Malicious;
+            AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
+            Text = "justAV – cần ý kiến của bạn";
+            Font = new Font("Segoe UI", 10f); BackColor = Color.White; ForeColor = Theme.Ink;
+            FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; TopMost = true;
+            StartPosition = FormStartPosition.Manual;
+            ClientSize = new Size(500, 290);
+
+            var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20, 14, 20, 12) };
+            var why = new Label { Dock = DockStyle.Fill, ForeColor = Theme.Muted, AutoEllipsis = true,
+                Text = (bad ? "Mã độc: " : "Nghi ngờ (có thể báo nhầm): ") + f.Result.Detail + (f.Error == null ? "" : "\nKhông cách ly được: " + f.Error)
+                    + (held ? "\nTệp đã bị khóa, không thể chạy. Bạn muốn xử lý thế nào?" : "\nTệp vẫn ở vị trí cũ. Bạn muốn xử lý thế nào?") };
+            var path = new Label { Dock = DockStyle.Top, Height = 44, Text = f.Result.Path, AutoEllipsis = true };
+            var name = new Label { Dock = DockStyle.Top, Height = 28, Text = Path.GetFileName(f.Result.Path), Font = new Font("Segoe UI Semibold", 11f), AutoEllipsis = true };
+            var row = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, WrapContents = false, Padding = new Padding(0, 6, 0, 0) };
+            row.Controls.Add(Theme.Btn(held ? "Giữ cách ly" : "Cách ly", true, () => Decide(Choice.Keep)));
+            row.Controls.Add(Theme.Btn(held ? "Khôi phục và tin cậy" : "Tin cậy tệp này", false, () => Decide(Choice.Trust)));
+            if (held) row.Controls.Add(Theme.Btn("Xóa vĩnh viễn", false, () => Decide(Choice.Delete)));
+            else row.Controls.Add(Theme.Btn("Để sau", false, Close));
+            all.Dock = DockStyle.Bottom;
+            body.Controls.Add(why); body.Controls.Add(path); body.Controls.Add(name); body.Controls.Add(all); body.Controls.Add(row);
+            var head = new Label { Dock = DockStyle.Top, Height = 46, ForeColor = Color.White, BackColor = bad ? Theme.Danger : Theme.Warn, TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(16, 0, 0, 0), Font = new Font("Segoe UI Semibold", 12f),
+                Text = held ? "Đã cách ly một tệp" + (bad ? " độc hại" : " đáng ngờ") : bad ? "Phát hiện mã độc, chưa cách ly được" : "Phát hiện tệp đáng ngờ" };
+            Controls.Add(body); Controls.Add(head);
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            var a = Screen.PrimaryScreen.WorkingArea;
+            Location = new Point(a.Right - Width - 12, a.Bottom - Height - 12);
+        }
+
+        public void SetWaiting(int n)
+        {
+            // Chỉ áp dụng hàng loạt cho tệp đã cách ly, để một lần nhấn không làm gì ngoài ý muốn với tệp khác.
+            all.Visible = n > 0 && f.Item != null;
+            all.Text = "Áp dụng cho " + n + " cảnh báo còn lại";
+        }
+
+        void Decide(Choice c)
+        {
+            int n = ApplyToAll ? 2 : 1;
+            string q = c == Choice.Delete ? "Xóa vĩnh viễn? Không thể hoàn tác." : c == Choice.Trust && n > 1 ? "Khôi phục và tin cậy TẤT CẢ các tệp đang chờ?" : null;
+            if (q != null && MessageBox.Show(this, q, "justAV", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            Choice = c;
+            string err = Apply(core, f, c);
+            if (err != null) MessageBox.Show(this, err, "justAV", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Close();
+        }
+
+        /// <summary>Trả về thông báo lỗi hoặc null.</summary>
+        public static string Apply(Core core, Finding f, Choice c)
+        {
+            try
+            {
+                if (c == Choice.Trust)
+                {
+                    core.Engine.Allow(f.Item != null ? f.Item.Sha256 : f.Result.Sha256);
+                    if (f.Item != null) core.Quarantine.Restore(f.Item);
+                    core.Log("Tin cậy", f.Result.Path);
+                }
+                else if (f.Item == null) { if (c == Choice.Keep) { core.Quarantine.Add(f.Result); core.Log("Đã cách ly", f.Result.Path); } }
+                else if (c == Choice.Delete) { core.Quarantine.Delete(f.Item); core.Log("Xóa vĩnh viễn", f.Result.Path); }
+                return null;
+            }
+            catch (IOException ex) { core.Log("Lỗi", f.Result.Path + " – " + ex.Message); return ex.Message; }
+            catch (UnauthorizedAccessException ex) { core.Log("Lỗi", f.Result.Path + " – " + ex.Message); return ex.Message; }
+        }
+    }
+
+    /// <summary>Cài cho người dùng hiện tại, không cần quyền quản trị.</summary>
+    static class Setup
+    {
+        public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "justAV";
+        const string UnKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\justAV";
+        static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\justAV"); } }
+        static string Exe { get { return Path.Combine(Dir, "justAV.exe"); } }
+        static string Link { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "justAV.lnk"); } }
+        public static bool Installed { get { return string.Equals(Application.ExecutablePath, Exe, StringComparison.OrdinalIgnoreCase); } }
+
+        public static void Autostart(bool on, string exe)
+        {
+            using (var k = Registry.CurrentUser.CreateSubKey(RunKey))
+                if (on) k.SetValue(RunName, "\"" + exe + "\" /minimized"); else k.DeleteValue(RunName, false);
+        }
+
+        public static void Install(bool quiet, string key)
+        {
+            Program.StopRunning();
+            RemoveOldLaChan();
+            Directory.CreateDirectory(Dir);
+            if (!Installed) CopyRetry(Application.ExecutablePath, Exe);
+            foreach (string n in new[] { "hashes.db", "sources.txt" })
+            {
+                string s = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, n);
+                if (File.Exists(s) && !Installed) File.Copy(s, Path.Combine(Dir, n), true);
+            }
+            if (!string.IsNullOrEmpty(key)) using (var c = new Core(Program.DefaultData)) c.Key = key;
+            Autostart(true, Exe);
+            using (var k = Registry.CurrentUser.CreateSubKey(UnKey))
+            {
+                k.SetValue("DisplayName", "justAV"); k.SetValue("DisplayVersion", Program.Version); k.SetValue("DisplayIcon", Exe);
+                k.SetValue("InstallLocation", Dir); k.SetValue("UninstallString", "\"" + Exe + "\" /uninstall"); k.SetValue("NoModify", 1); k.SetValue("NoRepair", 1);
+            }
+            Shortcut.Create(Link, Exe);
+            Process.Start(Exe, quiet ? "/minimized" : "");
+        }
+
+        /// <summary>Tiến trình vừa thoát có thể còn giữ tệp exe một lúc.</summary>
+        static void CopyRetry(string from, string to)
+        {
+            for (int i = 0; ; i++)
+                try { File.Copy(from, to, true); return; }
+                catch (IOException) { if (i >= 20) throw; Thread.Sleep(300); }
+                catch (UnauthorizedAccessException) { if (i >= 20) throw; Thread.Sleep(300); }
+        }
+
+        /// <summary>Gỡ bản cũ tên "Lá Chắn" (LaChanAV) và chuyển dữ liệu của nó (cách ly, khóa, kho hash) sang justAV.</summary>
+        static void RemoveOldLaChan()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string oldData = Path.Combine(local, "LaChanAV"), oldDir = Path.Combine(local, @"Programs\LaChanAV");
+            Program.StopRunning("LaChanAV.Exit", "LaChanAV.SingleInstance");
+            using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) k.DeleteValue("LaChanAV", false);
+            Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\LaChanAV", false);
+            string oldLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Lá Chắn Antivirus.lnk");
+            if (File.Exists(oldLink)) File.Delete(oldLink);
+            if (Directory.Exists(oldData) && !Directory.Exists(Program.DefaultData))
+                try { Directory.Move(oldData, Program.DefaultData); }
+                catch (IOException) { } // ổ khác/đang dùng: bắt đầu dữ liệu mới
+            if (Directory.Exists(oldDir))
+                try { Directory.Delete(oldDir, true); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+        }
+
+        public static void Uninstall(bool quiet)
+        {
+            if (!quiet && MessageBox.Show("Gỡ justAV khỏi máy này?\n\nTệp trong cách ly và nhật ký được giữ lại ở:\n" + Program.DefaultData, "justAV",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            Program.StopRunning();
+            Autostart(false, null);
+            Registry.CurrentUser.DeleteSubKeyTree(UnKey, false);
+            File.Delete(Link);
+            foreach (string n in new[] { "hashes.db", "sources.txt" }) if (File.Exists(Path.Combine(Dir, n))) File.Delete(Path.Combine(Dir, n));
+            if (!Installed) { if (File.Exists(Exe)) File.Delete(Exe); if (Directory.Exists(Dir)) Directory.Delete(Dir); return; }
+            // exe không tự xóa được khi đang chạy: nhờ cmd xóa sau vài giây.
+            Process.Start(new ProcessStartInfo("cmd.exe", "/d /c ping -n 4 127.0.0.1 >nul & del \"" + Exe + "\" & rd \"" + Dir + "\"")
+            { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() });
+        }
+    }
+}

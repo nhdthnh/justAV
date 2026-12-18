@@ -1,0 +1,21 @@
+@echo off
+rem Dong goi bo cai tu dong: nhung justAV.exe + hashes.db + sources.txt vao mot tep .exe tu bung.
+rem Chay sau khi build.cmd da tao justAV.exe. Ket qua: "justAV-Setup.exe" o thu muc dist\.
+setlocal
+cd /d "%~dp0"
+set CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
+set APP=..\justAV.exe
+set DB=..\hashes.db
+set SRC=..\sources.txt
+set OUT=..\dist\justAV-Setup.exe
+if not exist ..\dist mkdir ..\dist
+if not exist "%APP%" echo Chua co justAV.exe - hay chay build.cmd truoc. & exit /b 1
+"%CSC%" /nologo /optimize+ /target:winexe /codepage:65001 /utf8output ^
+  /r:System.Windows.Forms.dll ^
+  /resource:"%APP%",justAV.exe ^
+  /resource:"%DB%",hashes.db ^
+  /resource:"%SRC%",sources.txt ^
+  /out:"%OUT%" Installer.cs
+if errorlevel 1 exit /b 1
+echo Da tao "%OUT%"
+exit /b 0

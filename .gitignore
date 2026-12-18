@@ -1,0 +1,4 @@
+*.exe
+dist/
+tests/out/
+download.tmp

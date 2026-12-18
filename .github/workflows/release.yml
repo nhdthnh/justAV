@@ -1,0 +1,39 @@
+# Đẩy tag dạng v2.2.0 lên GitHub -> workflow này build justAV và tạo Release kèm:
+#   justAV.exe        (ứng dụng tự cập nhật tải tệp này)
+#   justAV-Setup.exe  (bộ cài một tệp cho máy mới)
+# Tag phải trùng Program.Version trong src/Agent.cs, nếu không workflow dừng lại.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        shell: cmd
+        run: |
+          call build.cmd || exit /b 1
+          call installer\build-installer.cmd || exit /b 1
+
+      - name: Check version matches tag
+        shell: powershell
+        run: |
+          $v = [Reflection.AssemblyName]::GetAssemblyName("$PWD\justAV.exe").Version
+          $tag = "${{ github.ref_name }}".TrimStart('v')
+          if ("$($v.Major).$($v.Minor).$($v.Build)" -ne $tag) { throw "justAV.exe la ban $v nhung tag la $tag. Sua Program.Version trong src/Agent.cs." }
+
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" justAV.exe dist/justAV-Setup.exe \
+            --title "justAV ${{ github.ref_name }}" --generate-notes
