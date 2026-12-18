@@ -26,7 +26,10 @@ namespace JustAV
         Panel banner;
         CheckBox realtime, holdSus, autostart, autoUpdate;
         ListView found, qlist, log, fwRules, fwChanges;
-        Label fwState;
+        Label fwState, fwTitle, fwText;
+        Panel fwBanner;
+        Button fwPower, fwToggle, fwDelete;
+        bool fwBusy;
         ComboBox fwFilter;
         TextBox fwSearch;
         CheckBox fwAlerts;
@@ -67,8 +70,8 @@ namespace JustAV
             Text = "justAV";
             Font = new Font("Segoe UI", 10f);
             BackColor = Theme.Bg; ForeColor = Theme.Ink;
-            ClientSize = new Size(980, 640);
-            MinimumSize = new Size(880, 600);
+            ClientSize = new Size(1060, 760);
+            MinimumSize = new Size(940, 700);
             StartPosition = FormStartPosition.CenterScreen;
 
             var main = new Panel { Dock = DockStyle.Fill, Padding = new Padding(28, 22, 28, 22) };
@@ -183,28 +186,45 @@ namespace JustAV
                         q => { core.Quarantine.Delete(q); core.Log("Xóa vĩnh viễn", q.OriginalPath); }))), qlist);
         }
 
-        static readonly string[] FwFilters = { "Tất cả rule", "Đang bật", "Vào – cho phép", "Vào – chặn", "Ra – cho phép", "Ra – chặn", "Chương trình được cho phép", "Đáng chú ý" };
+        static readonly string[] FwFilters = { "Tất cả rule", "Đang bật", "Vào – cho phép", "Vào – chặn", "Ra – cho phép", "Ra – chặn",
+            "Chương trình được cho phép", "Đáng chú ý", "Do justAV tạo" };
 
         Panel FirewallPanel()
         {
-            fwState = Note("", 28); fwState.ForeColor = Theme.Ink;
-            fwAlerts = new CheckBox { Text = "Thông báo khi rule tường lửa thay đổi (thêm, xóa, bật, tắt) hoặc tường lửa bị tắt", Height = 32 };
-            fwFilter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, Margin = new Padding(0, 4, 10, 0) };
+            fwTitle = new Label { Dock = DockStyle.Top, Height = 36, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 15f) };
+            fwText = new Label { Dock = DockStyle.Fill, ForeColor = Color.White };
+            fwPower = Btn("Tắt tường lửa", false, TogglePower);
+            fwPower.Dock = DockStyle.Fill; fwPower.AutoSize = false; fwPower.MinimumSize = Size.Empty; fwPower.Margin = Padding.Empty;
+            var powerBox = new Panel { Dock = DockStyle.Right, Width = 180, Padding = new Padding(10, 12, 0, 14) };
+            powerBox.Controls.Add(fwPower);
+            fwBanner = new Panel { Height = 92, Padding = new Padding(20, 12, 16, 8) };
+            fwBanner.Controls.Add(fwText); fwBanner.Controls.Add(fwTitle); fwBanner.Controls.Add(powerBox); // nút docks trước: chiếm hết chiều cao bên phải
+
+            fwState = Note("", 26);
+            fwAlerts = new CheckBox { Text = "Thông báo khi rule tường lửa thay đổi hoặc tường lửa bị tắt", Height = 30 };
+            fwFilter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, Margin = new Padding(0, 4, 10, 0) };
             fwFilter.Items.AddRange(FwFilters); fwFilter.SelectedIndex = 1;
             fwFilter.SelectedIndexChanged += (s, e) => fwShown = -1;
-            fwSearch = new TextBox { Width = 220, Margin = new Padding(0, 5, 10, 0) };
+            fwSearch = new TextBox { Width = 200, Margin = new Padding(0, 5, 10, 0) };
             fwSearch.TextChanged += (s, e) => fwShown = -1;
             var cue = new Label { Text = "Tìm:", AutoSize = true, Margin = new Padding(0, 9, 4, 0) };
+            var actions = Row(Btn("Chặn một chương trình…", true, BlockProgram), Btn("Cho phép một chương trình…", false, AllowProgram),
+                Btn("Mở hoặc chặn cổng…", false, PortRule), Btn("Nâng cao…", false, () => Process.Start("wf.msc")));
             fwRules = Table(false, new[] { "Hướng", "Hành động", "Bật", "Tên rule", "Chương trình / dịch vụ", "Giao thức, cổng", "Hồ sơ" }, new[] { 6, 9, 5, 25, 32, 12, 11 });
+            fwRules.SelectedIndexChanged += (s, e) => UpdateFwButtons();
+            fwRules.DoubleClick += (s, e) => ToggleSelected();
+            fwToggle = Btn("Tắt rule đã chọn", false, ToggleSelected);
+            fwDelete = Btn("Xóa rule đã chọn", false, DeleteSelected);
             fwChanges = Table(false, new[] { "Thời gian", "Thay đổi" }, new[] { 16, 84 });
-            var bottom = Stack(true, Gap(8), new Label { Text = "Thay đổi phát hiện từ khi justAV chạy (xem thêm ở Nhật ký)", Height = 26, Font = new Font("Segoe UI Semibold", 10f) }, fwChanges);
-            bottom.Dock = DockStyle.Bottom; bottom.Height = 190;
-            var top = Stack(false, Title("Tường lửa"), fwState, fwAlerts,
-                Row(fwFilter, cue, fwSearch, Btn("Làm mới", false, core.Firewall.Now), Btn("Mở Windows Firewall", false, () => Process.Start("wf.msc"))));
-            top.Dock = DockStyle.Top; top.Height = 46 + 28 + 32 + 50;
+            var bottom = Stack(true, Row(fwToggle, fwDelete, new Label { Text = "Mẹo: nhấn đúp vào một rule để bật/tắt nhanh.", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(4, 9, 0, 0) }),
+                new Label { Text = "Thay đổi gần đây", Height = 24, Font = new Font("Segoe UI Semibold", 10f) }, fwChanges);
+            bottom.Dock = DockStyle.Bottom; bottom.Height = 50 + 24 + 110;
+            var top = Stack(false, Title("Tường lửa"), fwBanner, Gap(8), actions, fwState, fwAlerts, Row(fwFilter, cue, fwSearch, Btn("Làm mới", false, core.Firewall.Now)));
+            top.Dock = DockStyle.Top; top.Height = 46 + 92 + 8 + 50 + 26 + 30 + 50;
             fwRules.Dock = DockStyle.Fill;
             var p = new Panel();
             p.Controls.Add(fwRules); p.Controls.Add(bottom); p.Controls.Add(top);
+            UpdateFwButtons();
             return p;
         }
 
@@ -219,6 +239,7 @@ namespace JustAV
                 case 5: return !r.Inbound && !r.Allow;
                 case 6: return r.Allow && r.Enabled && r.App != "";
                 case 7: return r.Risky;
+                case 8: return r.MadeByJustAV;
                 default: return true;
             }
         }
@@ -226,8 +247,16 @@ namespace JustAV
         void RefreshFirewall()
         {
             var w = core.Firewall;
-            fwState.Text = "Tường lửa Windows – " + FirewallWatch.ProfileSummary(w.ProfileOn) + "   •   " + w.Status;
-            fwState.ForeColor = w.ProfileOn.Any(b => !b) ? Theme.Danger : Theme.Ink;
+            bool[] on = w.ProfileOn;
+            bool known = on.Length == 3, allOn = known && on.All(b => b), allOff = known && on.All(b => !b);
+            fwBanner.BackColor = !known ? Theme.Muted : allOn ? Theme.Good : allOff ? Theme.Danger : Theme.Warn;
+            fwTitle.Text = !known ? "Đang đọc tường lửa…" : allOn ? "Tường lửa đang BẬT" : allOff ? "Tường lửa đang TẮT" : "Tường lửa đang tắt ở một số mạng";
+            fwText.Text = !known ? "" : allOn ? "Máy được chặn khỏi kết nối lạ từ bên ngoài. Dùng các nút bên dưới để chặn hoặc cho phép từng chương trình."
+                : allOff ? "Máy khác trong mạng có thể kết nối thẳng vào máy này. Nên bật lại ngay."
+                : "Đang tắt: " + string.Join(", ", new[] { "Domain (mạng công ty)", "Private (mạng nhà)", "Public (mạng công cộng)" }.Where((n, i) => !on[i])) + ". Nên bật lại.";
+            fwPower.Text = known && !allOn ? "Bật tường lửa" : "Tắt tường lửa";
+            fwPower.Enabled = known && !fwBusy;
+            fwState.Text = w.Status;
             if (!pages[FirewallPage].Visible) return;
             int v = w.Version;
             if (v != fwChangesShown)
@@ -242,17 +271,192 @@ namespace JustAV
             fwShown = v;
             string q = fwSearch.Text.Trim();
             int f = fwFilter.SelectedIndex;
+            var keep = new HashSet<string>(fwRules.SelectedItems.Cast<ListViewItem>().Select(i => ((FwRule)i.Tag).Key));
             var rows = w.Rules.Where(r => FwMatch(r, f) && (q == "" || (r.Name + " " + r.App + " " + r.Service + " " + r.Group + " " + r.Ports).IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0))
-                .OrderBy(r => r.Inbound ? 0 : 1).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                .OrderBy(r => r.MadeByJustAV ? 0 : 1).ThenBy(r => r.Inbound ? 0 : 1).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             fwRules.BeginUpdate(); fwRules.Items.Clear();
             foreach (var r in rows)
                 fwRules.Items.Add(new ListViewItem(new[] { r.DirText, r.ActionText, r.Enabled ? "Có" : "Không", r.Name, r.Target, r.Ports, r.Profiles })
                 {
-                    Tag = r, ForeColor = r.Risky ? Theme.Warn : !r.Enabled ? Theme.Muted : !r.Allow ? Theme.Danger : Theme.Ink,
+                    Tag = r, Selected = keep.Contains(r.Key),
+                    ForeColor = r.Risky ? Theme.Warn : !r.Enabled ? Theme.Muted : !r.Allow ? Theme.Danger : Theme.Ink,
                     ToolTipText = r.Name + (r.Group == "" ? "" : " [" + r.Group + "]") + "\n" + r.Target + "\n" + r.Ports + (r.RemoteAddresses == "" || r.RemoteAddresses == "*" ? "" : "\nĐịa chỉ xa: " + r.RemoteAddresses)
                         + (r.Risky ? "\nĐáng chú ý: cho phép kết nối vào chương trình ở thư mục người dùng hoặc mở mọi cổng." : "")
                 });
             fwRules.EndUpdate();
+            UpdateFwButtons();
+        }
+
+        // ---------- Điều khiển tường lửa ----------
+        List<FwRule> SelectedRules() { return fwRules.SelectedItems.Cast<ListViewItem>().Select(i => (FwRule)i.Tag).ToList(); }
+
+        void UpdateFwButtons()
+        {
+            var sel = SelectedRules();
+            fwToggle.Text = sel.Count > 0 && !sel[0].Enabled ? "Bật rule đã chọn" : "Tắt rule đã chọn";
+            fwToggle.Enabled = fwDelete.Enabled = sel.Count > 0 && !fwBusy;
+        }
+
+        /// <summary>Chạy một thay đổi tường lửa (Windows sẽ hỏi quyền quản trị) ở luồng nền rồi đọc lại rule.</summary>
+        void FwDo(string done, Action act)
+        {
+            if (fwBusy) return;
+            fwBusy = true; UpdateFwButtons(); fwPower.Enabled = false;
+            UseWaitCursor = true;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string err = null; bool cancelled = false;
+                try { act(); core.Log("Tường lửa", done); }
+                catch (FirewallAdmin.CancelledException) { cancelled = true; }
+                catch (Exception ex) { err = ex.Message; core.Log("Tường lửa", "Không thực hiện được: " + done + " – " + ex.Message); }
+                try { core.Firewall.RunOnce(true); } catch (Exception) { } // đọc lại; lỗi đọc đã hiện ở dòng trạng thái lần sau
+                Ui(() =>
+                {
+                    fwBusy = false; UseWaitCursor = false; fwShown = fwChangesShown = -1;
+                    RefreshFirewall(); UpdateFwButtons();
+                    if (err != null) MessageBox.Show(this, "Không thực hiện được:\n" + err, "justAV – Tường lửa", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    else if (!cancelled) MessageBox.Show(this, done + ".", "justAV – Tường lửa", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                });
+            });
+        }
+
+        void TogglePower()
+        {
+            bool[] on = core.Firewall.ProfileOn;
+            if (on.Length == 3 && on.All(b => b))
+            {
+                if (MessageBox.Show(this, "Tắt tường lửa cho mọi mạng?\n\nKhi tắt, máy khác trong cùng mạng (quán cà phê, công ty…) có thể kết nối thẳng vào máy bạn. Chỉ tắt khi cần thử lỗi kết nối, và nhớ BẬT LẠI ngay sau đó.\n\nWindows sẽ hỏi quyền quản trị.",
+                    "justAV – Tắt tường lửa", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                FwDo("Đã tắt tường lửa cho mọi mạng", () => FirewallAdmin.SetFirewall(false));
+            }
+            else FwDo("Đã bật tường lửa cho mọi mạng", () => FirewallAdmin.SetFirewall(true));
+        }
+
+        void ToggleSelected()
+        {
+            var sel = SelectedRules();
+            if (sel.Count == 0 || fwBusy) return;
+            bool on = !sel[0].Enabled;
+            string what = sel.Count == 1 ? "rule \"" + sel[0].Name + "\"" : sel.Count + " rule";
+            FwDo((on ? "Đã bật " : "Đã tắt ") + what, () => FirewallAdmin.SetEnabled(sel, on));
+        }
+
+        void DeleteSelected()
+        {
+            var sel = SelectedRules();
+            if (sel.Count == 0) return;
+            bool foreign = sel.Any(r => !r.MadeByJustAV);
+            string q = "Xóa " + (sel.Count == 1 ? "rule \"" + sel[0].Name + "\"" : sel.Count + " rule đã chọn") + "?"
+                + (foreign ? "\n\nCó rule do Windows hoặc chương trình khác tạo. Xóa có thể làm chương trình đó không kết nối được và không lấy lại được. Nếu chỉ muốn thử, hãy chọn TẮT thay vì xóa." : "");
+            if (MessageBox.Show(this, q, "justAV – Xóa rule", MessageBoxButtons.YesNo, foreign ? MessageBoxIcon.Warning : MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            FwDo("Đã xóa " + sel.Count + " rule", () => FirewallAdmin.Delete(sel));
+        }
+
+        string PickProgram(string title)
+        {
+            using (var d = new OpenFileDialog { Title = title, Filter = "Chương trình (*.exe)|*.exe", InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
+                return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
+        }
+
+        /// <summary>Hộp thoại chọn một trong vài lựa chọn bằng chữ dễ hiểu. Trả về chỉ số được chọn hoặc -1.</summary>
+        int Choose(string title, string intro, string ok, string[] options, Control extra = null)
+        {
+            using (var d = new Form { Text = title, ClientSize = new Size(560, 150 + options.Length * 50 + (extra == null ? 0 : extra.Height)), FormBorderStyle = FormBorderStyle.FixedDialog,
+                StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, Font = Font, BackColor = Color.White,
+                AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi })
+            {
+                var radios = options.Select((o, i) => new RadioButton { Text = o, Height = 50, Checked = i == 0 }).ToArray();
+                var items = new List<Control> { Note(intro, 52) };
+                items.AddRange(radios);
+                if (extra != null) items.Add(extra);
+                items.Add(Gap(10));
+                items.Add(Row(Btn(ok, true, () => { d.DialogResult = DialogResult.OK; }), Btn("Hủy", false, () => { d.DialogResult = DialogResult.Cancel; })));
+                var body = Stack(false, items.ToArray());
+                body.Dock = DockStyle.Fill; d.Padding = new Padding(20, 14, 20, 10);
+                d.Controls.Add(body);
+                if (d.ShowDialog(this) != DialogResult.OK) return -1;
+                return Array.FindIndex(radios, r => r.Checked);
+            }
+        }
+
+        void BlockProgram()
+        {
+            string exe = PickProgram("Chọn chương trình muốn chặn");
+            if (exe == null) return;
+            string name = Path.GetFileName(exe);
+            int c = Choose("Chặn " + name, exe, "Chặn", new[]
+            {
+                "Chặn vào Internet (khuyên dùng)\nChương trình không gửi hay nhận dữ liệu qua mạng được nữa.",
+                "Chặn máy khác kết nối vào chương trình này",
+                "Chặn cả hai chiều"
+            });
+            if (c < 0) return;
+            var rules = new List<string[]>();
+            if (c != 1) rules.Add(new[] { "justAV – Chặn " + name + " (ra Internet)", "0", "0", exe, "", "" });
+            if (c != 0) rules.Add(new[] { "justAV – Chặn " + name + " (kết nối vào)", "1", "0", exe, "", "" });
+            FwDo("Đã chặn " + name, () => FirewallAdmin.AddMany(rules));
+        }
+
+        void AllowProgram()
+        {
+            string exe = PickProgram("Chọn chương trình muốn cho phép");
+            if (exe == null) return;
+            string name = Path.GetFileName(exe);
+            var blocks = core.Firewall.Rules.Where(r => r.MadeByJustAV && !r.Allow && string.Equals(r.App, exe, StringComparison.OrdinalIgnoreCase)).ToList();
+            var unblock = new CheckBox { Text = "Gỡ " + blocks.Count + " rule chặn justAV đã tạo cho chương trình này", Height = 34, Checked = true, Visible = blocks.Count > 0 };
+            if (blocks.Count == 0) unblock.Height = 0;
+            int c = Choose("Cho phép " + name, exe, "Cho phép", new[]
+            {
+                "Cho phép máy khác kết nối vào chương trình này\nDùng cho game chơi qua mạng LAN, chia sẻ tệp, điều khiển từ xa…",
+                "Chỉ gỡ chặn (không thêm rule mới)"
+            }, unblock);
+            if (c < 0) return;
+            if (c == 1 && (blocks.Count == 0 || !unblock.Checked)) { MessageBox.Show(this, "justAV chưa chặn chương trình này, không có gì để gỡ.", "justAV – Tường lửa"); return; }
+            FwDo("Đã cho phép " + name, () =>
+            {
+                if (blocks.Count > 0 && unblock.Checked) FirewallAdmin.Delete(blocks);
+                if (c == 0) FirewallAdmin.Add("justAV – Cho phép " + name + " (kết nối vào)", true, true, exe, "", "");
+            });
+        }
+
+        void PortRule()
+        {
+            var port = new TextBox { Width = 160, Margin = new Padding(0, 5, 12, 0) };
+            var proto = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Margin = new Padding(0, 4, 0, 0) };
+            proto.Items.AddRange(new object[] { "TCP", "UDP", "Cả TCP và UDP" }); proto.SelectedIndex = 0;
+            var line = Row(new Label { Text = "Số cổng:", AutoSize = true, Margin = new Padding(0, 9, 6, 0) }, port,
+                new Label { Text = "Loại:", AutoSize = true, Margin = new Padding(0, 9, 6, 0) }, proto);
+            while (true)
+            {
+                int c = Choose("Mở hoặc chặn cổng", "Nhập số cổng (ví dụ 8080, nhiều cổng: 80,443, dải cổng: 5000-5010). Nếu không chắc, hãy hỏi người cài đặt phần mềm cần mở cổng.", "Áp dụng", new[]
+                {
+                    "Mở cổng – cho phép máy khác kết nối vào cổng này",
+                    "Chặn kết nối vào cổng này",
+                    "Chặn máy này kết nối ra cổng này"
+                }, line);
+                if (c < 0) return;
+                string p = port.Text.Replace(" ", "");
+                if (!ValidPorts(p)) { MessageBox.Show(this, "Số cổng không hợp lệ. Cổng là số từ 1 đến 65535.", "justAV – Tường lửa", MessageBoxButtons.OK, MessageBoxIcon.Warning); continue; }
+                var protos = proto.SelectedIndex == 2 ? new[] { "TCP", "UDP" } : new[] { (string)proto.SelectedItem };
+                string verb = c == 0 ? "Mở cổng" : c == 1 ? "Chặn cổng" : "Chặn ra cổng";
+                var rules = protos.Select(pr => new[] { "justAV – " + verb + " " + pr + " " + p, c == 2 ? "0" : "1", c == 0 ? "1" : "0", "", pr, p }).ToList();
+                FwDo("Đã " + verb.ToLowerInvariant() + " " + string.Join("/", protos) + " " + p, () => FirewallAdmin.AddMany(rules));
+                return;
+            }
+        }
+
+        static bool ValidPorts(string s)
+        {
+            if (s == "") return false;
+            foreach (string part in s.Split(','))
+            {
+                string[] r = part.Split('-');
+                if (r.Length > 2) return false;
+                int a, b;
+                if (!int.TryParse(r[0], out a) || a < 1 || a > 65535) return false;
+                if (r.Length == 2 && (!int.TryParse(r[1], out b) || b < a || b > 65535)) return false;
+            }
+            return true;
         }
 
         Panel LogPage()

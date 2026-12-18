@@ -19,7 +19,7 @@ namespace JustAV
     static class Program
     {
         /// <summary>Phiên bản ứng dụng (Major.Minor.Build). Tag release trên GitHub phải là "v" + Version.</summary>
-        public const string Version = "2.2.0";
+        public const string Version = "2.3.0";
         const string ShowName = "justAV.Show", ExitName = "justAV.Exit", MutexName = "justAV.SingleInstance";
         public static string DefaultData
         { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "justAV"); } }
@@ -44,6 +44,7 @@ namespace JustAV
                     return 1;
                 }
             }
+            if (cmd == "fw" && args.Length >= 2) return FirewallAdmin.Execute(args[1]); // chạy với quyền quản trị, xem FirewallAdmin
             if (cmd == "setvtkey" && args.Length >= 2)
             {
                 // Đặt khóa VirusTotal (mã hóa DPAPI) cho triển khai im lặng/kiểm thử. Bản đang chạy cần khởi động lại để nhận.

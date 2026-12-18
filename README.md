@@ -86,7 +86,22 @@ Trang **Tường lửa** liệt kê mọi rule của Tường lửa Windows (và
 
 - Cứ 60 giây justAV đọc lại toàn bộ rule (không cần quyền quản trị) và so với lần trước (`%LOCALAPPDATA%\justAV\firewall.txt`): rule **thêm, xóa, bật, tắt** và hồ sơ tường lửa bị **tắt** được ghi Nhật ký và báo ở khay hệ thống (tắt thông báo được trên trang Tường lửa).
 - **Đáng chú ý** (màu cam, cảnh báo đỏ khi vừa xuất hiện): rule cho phép kết nối VÀO cho chương trình nằm trong thư mục người dùng, AppData, Temp, Downloads, ProgramData, hoặc rule mở mọi cổng cho mọi chương trình — kiểu rule mã độc hay tự thêm để mở cửa hậu.
-- Chỉ giám sát, không tự xóa rule. Thay đổi xảy ra khi justAV không chạy được báo ở lần đọc đầu tiên sau khi chạy lại.
+- justAV không tự xóa rule. Thay đổi xảy ra khi justAV không chạy được báo ở lần đọc đầu tiên sau khi chạy lại.
+
+### Điều khiển tường lửa (từ bản 2.3.0)
+
+Mọi thao tác dưới đây cần quyền quản trị: Windows sẽ hỏi xác nhận (UAC) mỗi lần. Thay đổi do bạn làm trong justAV chỉ ghi Nhật ký, không bật cảnh báo.
+
+| Muốn | Bấm |
+|---|---|
+| Bật/tắt tường lửa cho mọi mạng | Nút trắng trong khung trạng thái (tắt thì hỏi lại và nhắc bật lại) |
+| Không cho một chương trình dùng mạng | **Chặn một chương trình…** → chọn .exe → chặn ra Internet / chặn kết nối vào / cả hai |
+| Cho máy khác kết nối vào một chương trình (game LAN, chia sẻ, điều khiển từ xa), hoặc gỡ chặn | **Cho phép một chương trình…** |
+| Mở/chặn một cổng | **Mở hoặc chặn cổng…** → số cổng (80, 80,443 hoặc 5000-5010), TCP/UDP/cả hai |
+| Bật/tắt hoặc xóa rule có sẵn | Chọn rule → **Tắt/Bật rule đã chọn** (hoặc nhấn đúp) / **Xóa rule đã chọn** |
+| Mọi thứ khác | **Nâng cao…** (mở Windows Defender Firewall with Advanced Security) |
+
+Rule do justAV tạo có tên bắt đầu bằng `justAV –`, thuộc nhóm `justAV` và nằm đầu danh sách (bộ lọc **Do justAV tạo**). Xóa rule do Windows hoặc chương trình khác tạo sẽ bị cảnh báo — nên **tắt** thay vì xóa. Kỹ thuật: justAV ghi lệnh ra tệp tạm rồi chạy `justAV.exe /fw <tệp>` với quyền quản trị.
 
 ## Cập nhật ứng dụng qua GitHub Releases
 

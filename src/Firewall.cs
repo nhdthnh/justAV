@@ -12,12 +12,14 @@ namespace JustAV
     /// <summary>Một rule của Tường lửa Windows (đọc qua COM HNetCfg.FwPolicy2, không cần quyền quản trị).</summary>
     public class FwRule
     {
+        /// <summary>Ứng dụng Microsoft Store (mã gói); không thuộc định danh để tương thích firewall.txt cũ.</summary>
+        public string Package = "";
         public string Name = "", Group = "", App = "", Service = "", Protocol = "", LocalPorts = "", RemotePorts = "", RemoteAddresses = "", Profiles = "";
         public bool Inbound, Allow, Enabled;
 
         public string DirText { get { return Inbound ? "Vào" : "Ra"; } }
         public string ActionText { get { return Allow ? "Cho phép" : "Chặn"; } }
-        public string Target { get { return App != "" ? App : Service != "" ? "Dịch vụ " + Service : "Mọi chương trình"; } }
+        public string Target { get { return App != "" ? App : Service != "" ? "Dịch vụ " + Service : Package != "" ? "Ứng dụng Microsoft Store" : "Mọi chương trình"; } }
         public string Ports
         {
             get
@@ -26,6 +28,23 @@ namespace JustAV
                 return Protocol + (p == "" || p == "*" ? "" : " " + p);
             }
         }
+
+        public string ToLine()
+        {
+            return string.Join("\t", new[] { Inbound ? "1" : "0", Allow ? "1" : "0", Enabled ? "1" : "0", Name, Group, App, Service,
+                Protocol, LocalPorts, RemotePorts, RemoteAddresses, Profiles, Package }.Select(FirewallWatch.Esc));
+        }
+
+        public static FwRule FromLine(string l)
+        {
+            string[] p = l.Split('\t');
+            if (p.Length < 12) return null;
+            p = p.Select(FirewallWatch.Unesc).ToArray();
+            return new FwRule { Inbound = p[0] == "1", Allow = p[1] == "1", Enabled = p[2] == "1", Name = p[3], Group = p[4], App = p[5], Service = p[6],
+                Protocol = p[7], LocalPorts = p[8], RemotePorts = p[9], RemoteAddresses = p[10], Profiles = p[11], Package = p.Length > 12 ? p[12] : "" };
+        }
+
+        public bool MadeByJustAV { get { return Group == FirewallAdmin.Group; } }
 
         /// <summary>Định danh rule, không tính trạng thái bật/tắt, để nhận ra rule bị bật/tắt thay vì thêm/xóa.</summary>
         public string Key
@@ -39,7 +58,7 @@ namespace JustAV
             get
             {
                 if (!Inbound || !Allow || !Enabled) return false;
-                if (App == "" && Service == "" && (LocalPorts == "" || LocalPorts == "*") && (RemoteAddresses == "" || RemoteAddresses == "*")) return true;
+                if (App == "" && Service == "" && Package == "" && (LocalPorts == "" || LocalPorts == "*") && (RemoteAddresses == "" || RemoteAddresses == "*")) return true;
                 string a = App.ToLowerInvariant();
                 return a.Contains(@"\users\") || a.Contains(@"\temp\") || a.Contains(@"\appdata\") || a.Contains(@"\downloads\") || a.Contains(@"\programdata\");
             }
@@ -96,7 +115,15 @@ namespace JustAV
             }
         }
 
-        public void RunOnce()
+        readonly object runLock = new object();
+
+        /// <param name="own">true: thay đổi do người dùng vừa làm trong justAV – chỉ ghi nhật ký, không cảnh báo.</param>
+        public void RunOnce(bool own = false)
+        {
+            lock (runLock) RunLocked(own);
+        }
+
+        void RunLocked(bool own)
         {
             var rules = ReadRules();
             var prof = ReadProfiles();
@@ -118,9 +145,14 @@ namespace JustAV
             if (first) core.Log("Tường lửa", "Bắt đầu giám sát " + rules.Count.ToString("N0") + " rule tường lửa");
             if (changes.Count > 0)
             {
-                foreach (var c in changes) { c.When = DateTime.Now; core.Log("Tường lửa", c.Text); }
+                foreach (var c in changes)
+                {
+                    c.When = DateTime.Now;
+                    if (own) { c.Important = false; c.Text += " (bạn thực hiện trong justAV)"; }
+                    core.Log("Tường lửa", c.Text);
+                }
                 lock (recent) { recent.InsertRange(0, changes); if (recent.Count > 300) recent.RemoveRange(300, recent.Count - 300); }
-                var h = Changed; if (h != null) h(changes);
+                var h = Changed; if (h != null && !own) h(changes);
             }
             Version++;
         }
@@ -155,8 +187,8 @@ namespace JustAV
         }
 
         // ---------- Lưu trạng thái lần trước ----------
-        static string Esc(string s) { return s.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\r", "").Replace("\n", "\\n"); }
-        static string Unesc(string s)
+        internal static string Esc(string s) { return s.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\r", "").Replace("\n", "\\n"); }
+        internal static string Unesc(string s)
         {
             var b = new StringBuilder();
             for (int i = 0; i < s.Length; i++)
@@ -168,9 +200,7 @@ namespace JustAV
         void Save(List<FwRule> rules, bool[] prof)
         {
             var lines = new List<string> { "#profiles\t" + string.Join("", prof.Select(p => p ? "1" : "0")) };
-            foreach (var r in rules)
-                lines.Add(string.Join("\t", new[] { r.Inbound ? "1" : "0", r.Allow ? "1" : "0", r.Enabled ? "1" : "0", r.Name, r.Group, r.App, r.Service,
-                    r.Protocol, r.LocalPorts, r.RemotePorts, r.RemoteAddresses, r.Profiles }.Select(Esc)));
+            foreach (var r in rules) lines.Add(r.ToLine());
             string tmp = StateFile + ".tmp";
             File.WriteAllLines(tmp, lines, Encoding.UTF8);
             if (File.Exists(StateFile)) File.Replace(tmp, StateFile, null); else File.Move(tmp, StateFile);
@@ -183,10 +213,8 @@ namespace JustAV
             {
                 string[] p = l.Split('\t');
                 if (p[0] == "#profiles") { prof = p.Length > 1 ? p[1].Select(c => c == '1').ToArray() : prof; continue; }
-                if (p.Length < 12) continue;
-                p = p.Select(Unesc).ToArray();
-                rules.Add(new FwRule { Inbound = p[0] == "1", Allow = p[1] == "1", Enabled = p[2] == "1", Name = p[3], Group = p[4], App = p[5], Service = p[6],
-                    Protocol = p[7], LocalPorts = p[8], RemotePorts = p[9], RemoteAddresses = p[10], Profiles = p[11] });
+                var r = FwRule.FromLine(l);
+                if (r != null) rules.Add(r);
             }
             return Tuple.Create(rules, prof);
         }
@@ -214,7 +242,25 @@ namespace JustAV
             return string.Join(", ", l);
         }
 
-        static object Policy() { return Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2", true)); }
+        internal static object Policy() { return Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2", true)); }
+
+        internal static FwRule FromCom(dynamic r)
+        {
+            return new FwRule
+            {
+                Name = Resolve(S(r.Name)), Group = Resolve(S(r.Grouping)), App = S(r.ApplicationName), Service = S(r.serviceName),
+                Protocol = ProtocolName((int)r.Protocol), LocalPorts = S(r.LocalPorts), RemotePorts = S(r.RemotePorts),
+                RemoteAddresses = S(r.RemoteAddresses), Profiles = ProfileText((int)r.Profiles),
+                Inbound = (int)r.Direction == 1, Allow = (int)r.Action == 1, Enabled = (bool)r.Enabled, Package = PackageOf(r)
+            };
+        }
+
+        static string PackageOf(dynamic r)
+        {
+            try { return S(r.LocalAppPackageId); } // INetFwRule3, Windows 8 trở lên
+            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return ""; }
+            catch (COMException) { return ""; }
+        }
 
         public static List<FwRule> ReadFromWindows()
         {
@@ -225,16 +271,7 @@ namespace JustAV
                 dynamic rules = ((dynamic)policy).Rules;
                 foreach (dynamic r in rules)
                 {
-                    try
-                    {
-                        list.Add(new FwRule
-                        {
-                            Name = Resolve(S(r.Name)), Group = Resolve(S(r.Grouping)), App = S(r.ApplicationName), Service = S(r.serviceName),
-                            Protocol = ProtocolName((int)r.Protocol), LocalPorts = S(r.LocalPorts), RemotePorts = S(r.RemotePorts),
-                            RemoteAddresses = S(r.RemoteAddresses), Profiles = ProfileText((int)r.Profiles),
-                            Inbound = (int)r.Direction == 1, Allow = (int)r.Action == 1, Enabled = (bool)r.Enabled
-                        });
-                    }
+                    try { list.Add(FromCom(r)); }
                     finally { Marshal.ReleaseComObject(r); }
                 }
                 Marshal.ReleaseComObject(rules);
