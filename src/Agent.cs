@@ -19,7 +19,7 @@ namespace JustAV
     static class Program
     {
         /// <summary>Phiên bản ứng dụng (Major.Minor.Build). Tag release trên GitHub phải là "v" + Version.</summary>
-        public const string Version = "2.3.0";
+        public const string Version = "2.4.0";
         const string ShowName = "justAV.Show", ExitName = "justAV.Exit", MutexName = "justAV.SingleInstance";
         public static string DefaultData
         { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "justAV"); } }
@@ -115,7 +115,7 @@ namespace JustAV
         readonly NotifyIcon tray = new NotifyIcon();
         readonly System.Windows.Forms.Timer trim = new System.Windows.Forms.Timer { Interval = 15000 };
         readonly Queue<Finding> queue = new Queue<Finding>();
-        readonly Icon icon = Theme.MakeIcon();
+        readonly Icon icon = Theme.AppIcon(false), trayIcon = Theme.AppIcon(true);
         readonly RegisteredWaitHandle waitShow, waitExit;
         MainForm form;
         AlertForm alert;
@@ -125,7 +125,7 @@ namespace JustAV
         {
             this.core = core;
             IntPtr force = ui.Handle; // để chuyển lệnh về luồng giao diện
-            tray.Icon = icon; tray.Text = "justAV"; tray.Visible = true;
+            tray.Icon = trayIcon; tray.Text = "justAV"; tray.Visible = true;
             tray.DoubleClick += (s, e) => Reveal(0);
             var menu = new ContextMenu();
             menu.MenuItems.Add("Mở justAV", (s, e) => Reveal(0));
@@ -310,6 +310,7 @@ namespace JustAV
         static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\justAV"); } }
         static string Exe { get { return Path.Combine(Dir, "justAV.exe"); } }
         static string Link { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "justAV.lnk"); } }
+        static string DesktopLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "justAV.lnk"); } }
         public static bool Installed { get { return string.Equals(Application.ExecutablePath, Exe, StringComparison.OrdinalIgnoreCase); } }
 
         public static void Autostart(bool on, string exe)
@@ -337,6 +338,14 @@ namespace JustAV
                 k.SetValue("InstallLocation", Dir); k.SetValue("UninstallString", "\"" + Exe + "\" /uninstall"); k.SetValue("NoModify", 1); k.SetValue("NoRepair", 1);
             }
             Shortcut.Create(Link, Exe);
+            // Lối tắt Desktop chỉ tạo một lần: người dùng xóa đi thì các lần cập nhật sau không tạo lại.
+            using (var k = Registry.CurrentUser.CreateSubKey(UnKey))
+                if (k.GetValue("DesktopShortcut") == null)
+                {
+                    Shortcut.Create(DesktopLink, Exe);
+                    k.SetValue("DesktopShortcut", 1);
+                }
+            Shortcut.RefreshIcons();
             Process.Start(Exe, quiet ? "/minimized" : "");
         }
 
@@ -376,6 +385,7 @@ namespace JustAV
             Autostart(false, null);
             Registry.CurrentUser.DeleteSubKeyTree(UnKey, false);
             File.Delete(Link);
+            File.Delete(DesktopLink);
             foreach (string n in new[] { "hashes.db", "sources.txt" }) if (File.Exists(Path.Combine(Dir, n))) File.Delete(Path.Combine(Dir, n));
             if (!Installed) { if (File.Exists(Exe)) File.Delete(Exe); if (Directory.Exists(Dir)) Directory.Delete(Dir); return; }
             // exe không tự xóa được khi đang chạy: nhờ cmd xóa sau vài giây.

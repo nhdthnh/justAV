@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 
@@ -26,10 +26,14 @@ namespace JustAV
             void SetPath([MarshalAs(UnmanagedType.LPWStr)] string s);
         }
 
+        [DllImport("shell32.dll")] static extern void SHChangeNotify(int eventId, uint flags, IntPtr a, IntPtr b);
+        /// <summary>Báo Explorer vẽ lại biểu tượng (lối tắt cũ có thể còn giữ ảnh trống trong bộ nhớ đệm).</summary>
+        public static void RefreshIcons() { SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); } // SHCNE_ASSOCCHANGED
+
         public static void Create(string link, string target)
         {
             object o = new ShellLink();
-            try { ((IShellLinkW)o).SetPath(target); ((IPersistFile)o).Save(link, true); }
+            try { var l = (IShellLinkW)o; l.SetPath(target); l.SetIconLocation(target, 0); l.SetDescription("justAV – diệt mã độc"); ((IPersistFile)o).Save(link, true); }
             finally { Marshal.FinalReleaseComObject(o); }
         }
     }

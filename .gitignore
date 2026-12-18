@@ -2,3 +2,4 @@
 dist/
 tests/out/
 download.tmp
+tools/out/

@@ -10,7 +10,7 @@ set SRC=..\sources.txt
 set OUT=..\dist\justAV-Setup.exe
 if not exist ..\dist mkdir ..\dist
 if not exist "%APP%" echo Chua co justAV.exe - hay chay build.cmd truoc. & exit /b 1
-"%CSC%" /nologo /optimize+ /target:winexe /codepage:65001 /utf8output ^
+"%CSC%" /nologo /optimize+ /target:winexe /codepage:65001 /utf8output /win32icon:..\src\justAV.ico ^
   /r:System.Windows.Forms.dll ^
   /resource:"%APP%",justAV.exe ^
   /resource:"%DB%",hashes.db ^
