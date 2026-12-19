@@ -37,6 +37,26 @@ namespace JustAV
         Button btnQuick, btnFolder, btnFull, btnStop, btnQuar;
         ProgressBar progress;
 
+        /// <summary>Agent đang thoát: đóng thật, kể cả khi đang quét.</summary>
+        public bool Exiting;
+        public bool Scanning { get { return job != null; } }
+        /// <summary>Người dùng đóng cửa sổ khi đang quét: cửa sổ được ẩn và việc quét chạy tiếp.</summary>
+        public event Action HiddenForScan;
+        /// <summary>Quét xong: (tóm tắt, số mục đang có trong danh sách phát hiện).</summary>
+        public event Action<string, int> ScanDone;
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (job != null && !Exiting && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                Hide();
+                var h = HiddenForScan; if (h != null) h();
+                return;
+            }
+            base.OnFormClosing(e);
+        }
+
         public MainForm(Core core)
         {
             this.core = core;
@@ -50,7 +70,8 @@ namespace JustAV
             fwAlerts.Checked = core.Flag("firewallAlerts");
             fwAlerts.CheckedChanged += (s, e) => core.Set("firewallAlerts", fwAlerts.Checked ? "1" : "0");
             using (var k = Registry.CurrentUser.OpenSubKey(Setup.RunKey)) autostart.Checked = k != null && k.GetValue(Setup.RunName) != null;
-            realtime.CheckedChanged += (s, e) => { core.Set("realtime", realtime.Checked ? "1" : "0"); core.SetRealtime(realtime.Checked); UpdateState(); };
+            realtime.AutoCheck = false; // tắt phải qua hộp thoại xác nhận
+            realtime.Click += (s, e) => { Guard.PauseOrResume(core, this); UpdateState(); };
             holdSus.CheckedChanged += (s, e) =>
             { core.Set("quarantineSuspicious", holdSus.Checked ? "1" : "0"); if (core.Monitor != null) core.Monitor.QuarantineSuspicious = holdSus.Checked; };
             autostart.CheckedChanged += (s, e) => Setup.Autostart(autostart.Checked, Application.ExecutablePath);
@@ -505,9 +526,11 @@ namespace JustAV
             long n = core.Engine.HashCount;
             bool on = core.Monitor != null, thin = n < EnoughHashes && !otherAv, danger = found.Items.Cast<ListViewItem>().Any(i => ((ScanResult)i.Tag).Level == Level.Malicious);
             banner.BackColor = danger ? Theme.DangerBg : on && !thin ? Theme.GoodBg : Theme.WarnBg;
-            statusTitle.Text = danger ? "Có mã độc chưa xử lý" : !on ? "Bảo vệ thời gian thực đang tắt" : thin ? "Đang giám sát, nhưng thiếu dữ liệu nhận diện" : "Đang giám sát";
+            if (realtime.Checked != on) realtime.Checked = on;
+            var until = core.PausedUntil;
+            statusTitle.Text = danger ? "Có mã độc chưa xử lý" : !on ? (until != null ? "Bảo vệ đang tạm tắt đến " + until.Value.ToString("HH:mm") : "Bảo vệ thời gian thực đang tắt") : thin ? "Đang giám sát, nhưng thiếu dữ liệu nhận diện" : "Đang giám sát";
             statusText.Text = danger ? "Mở mục Quét để xem và cách ly các tệp này."
-                : !on ? "Tệp mới sẽ không được kiểm tra tự động. Hãy bật lại bên dưới."
+                : !on ? "Tệp mới, USB và chương trình mới chạy KHÔNG được kiểm tra. Đánh dấu ô “Bảo vệ thời gian thực” bên dưới để bật lại ngay."
                 : thin ? "Máy không có antivirus khác và kho mẫu gần như trống, nên hầu hết mã độc sẽ lọt qua. Nhấn “Khóa cập nhật…” để bật cập nhật liên tục."
                 : "Theo dõi Tải xuống, Desktop, Tài liệu, Temp, Startup, USB và các chương trình mới chạy.";
             dbState.Text = "Kho mẫu: " + n.ToString("N0") + " mã độc đã biết   •   " + core.Updater.Status;
@@ -637,6 +660,7 @@ namespace JustAV
             threats = 0;
             scanStatus.Text = s;
             core.Log(name, s);
+            var done = ScanDone; if (done != null) done(s, found.Items.Count);
             Core.TrimMemory();
         }
 

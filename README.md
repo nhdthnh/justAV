@@ -79,8 +79,17 @@ Kiểm thử chỉ dùng mẫu vô hại, cần mạng, và có thể tạo mụ
 
 `installer\Installer.cs` nhúng `justAV.exe`, `hashes.db`, `sources.txt` làm tài nguyên rồi chạy `justAV.exe /install`.
 
+Mở bộ cài sẽ hiện cửa sổ chọn ngôn ngữ **Tiếng Việt / English** (mặc định theo ngôn ngữ Windows). Hộp thoại gỡ cài đặt dùng ngôn ngữ đã chọn. Trong Settings → Apps, justAV hiện nhà phát hành **ThanhNhuDinh** và dung lượng.
+
 - Cài im lặng nhiều máy kèm khóa: `"justAV-Setup.exe" /quiet /key:KHOA_CUA_BAN`
+- Chọn ngôn ngữ khi cài im lặng: thêm `/lang:en` hoặc `/lang:vi`
 - Khóa được mã hóa theo tài khoản Windows của từng máy (DPAPI), **không** nhúng sẵn trong bộ cài.
+
+## Quét nền, tạm tắt bảo vệ, thoát (từ bản 2.6.0)
+
+- **Đóng cửa sổ khi đang quét:** việc quét chạy tiếp trong nền, có thông báo ở khay. Quét xong sẽ báo kết quả; có phát hiện thì nhấn thông báo để xem và cách ly.
+- **Tạm tắt bảo vệ:** nhấp phải biểu tượng khay → **Tạm tắt bảo vệ…** (hoặc bỏ chọn ô *Bảo vệ thời gian thực* ở Tổng quan). Hộp thoại cảnh báo hỏi tắt bao lâu: 15 phút, 1 giờ, đến khi khởi động lại máy, hoặc đến khi tự bật lại. Trong lúc tắt, biểu tượng khay có **dấu X đỏ**. Bật lại ngay bằng **Bật lại bảo vệ**.
+- **Thoát:** **Thoát (ngừng bảo vệ)…** hỏi xác nhận kèm cảnh báo máy sẽ không được bảo vệ. Cập nhật tự động và gỡ cài đặt vẫn tắt justAV mà không hỏi.
 
 ## Giao diện sáng / tối (từ bản 2.5.0)
 

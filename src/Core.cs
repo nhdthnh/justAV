@@ -31,6 +31,8 @@ namespace JustAV
 
         public event Action<string> Logged;
         public event Action<Finding> Detected;
+        /// <summary>Bảo vệ thời gian thực vừa bật/tắt (có thể gọi từ luồng nền).</summary>
+        public event Action ProtectionChanged;
 
         public Core(string dataDir)
         {
@@ -102,19 +104,48 @@ namespace JustAV
         }
 
         // ---------- Bảo vệ ----------
+        readonly object protLock = new object();
+        Timer resumeTimer;
+        /// <summary>Thời điểm bảo vệ tự bật lại sau khi tạm tắt; null nếu không hẹn giờ.</summary>
+        public DateTime? PausedUntil { get; private set; }
+
         public void SetRealtime(bool on)
         {
-            if (Monitor != null) { Monitor.Dispose(); Monitor = null; }
-            if (on)
+            lock (protLock)
             {
-                var m = new Monitor(Engine, Quarantine) { QuarantineSuspicious = Flag("quarantineSuspicious") };
-                m.Info += s => Log("Thông tin", s);
-                m.Detected += OnDetected;
-                m.Start();
-                Monitor = m;
+                if (resumeTimer != null) { resumeTimer.Dispose(); resumeTimer = null; }
+                PausedUntil = null;
+                if (Monitor != null) { Monitor.Dispose(); Monitor = null; }
+                if (on)
+                {
+                    var m = new Monitor(Engine, Quarantine) { QuarantineSuspicious = Flag("quarantineSuspicious") };
+                    m.Info += s => Log("Thông tin", s);
+                    m.Detected += OnDetected;
+                    m.Start();
+                    Monitor = m;
+                }
             }
             Log("Bảo vệ", on ? "Bật bảo vệ thời gian thực" : "Tắt bảo vệ thời gian thực");
+            var h = ProtectionChanged; if (h != null) h();
         }
+
+        /// <summary>Tạm tắt bảo vệ. minutes &gt; 0: tự bật lại sau từng ấy phút. untilResumed: giữ tắt cả sau khi khởi động lại,
+        /// ngược lại lần chạy sau (khởi động lại máy) bảo vệ tự bật.</summary>
+        public void Pause(int minutes, bool untilResumed)
+        {
+            Set("realtime", untilResumed ? "0" : "1");
+            SetRealtime(false);
+            if (minutes > 0)
+                lock (protLock)
+                {
+                    PausedUntil = DateTime.Now.AddMinutes(minutes);
+                    resumeTimer = new Timer(_ => { Log("Bảo vệ", "Hết thời gian tạm tắt"); Resume(); }, null, minutes * 60000L, Timeout.Infinite);
+                }
+            Log("Bảo vệ", minutes > 0 ? "Tạm tắt bảo vệ " + minutes + " phút" : untilResumed ? "Tắt bảo vệ đến khi bật lại" : "Tạm tắt bảo vệ đến khi khởi động lại");
+            var h = ProtectionChanged; if (h != null) h();
+        }
+
+        public void Resume() { Set("realtime", "1"); SetRealtime(true); }
 
         void OnDetected(Finding f)
         {
@@ -178,6 +209,7 @@ namespace JustAV
             AppUpdate.Dispose();
             Firewall.Dispose();
             Cloud.Dispose();
+            lock (protLock) { if (resumeTimer != null) resumeTimer.Dispose(); }
             if (Monitor != null) Monitor.Dispose();
         }
     }
