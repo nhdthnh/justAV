@@ -1,5 +1,7 @@
 # justAV
 
+Tác giả: **Nhữ Đình Thành**
+
 Công cụ kiểm tra mã độc nhẹ, chạy ngầm, dành cho máy Windows không có antivirus khác hoặc cần thêm một lớp kiểm tra. **Không tương đương Microsoft Defender và không chặn được mọi mã độc.** Máy nào chạy được Defender thì nên giữ Defender.
 
 Cần Windows 10/11 hoặc Windows Server 2016 trở lên, có .NET Framework 4.8.
@@ -79,6 +81,10 @@ Kiểm thử chỉ dùng mẫu vô hại, cần mạng, và có thể tạo mụ
 
 - Cài im lặng nhiều máy kèm khóa: `"justAV-Setup.exe" /quiet /key:KHOA_CUA_BAN`
 - Khóa được mã hóa theo tài khoản Windows của từng máy (DPAPI), **không** nhúng sẵn trong bộ cài.
+
+## Giao diện sáng / tối (từ bản 2.5.0)
+
+Nút **Giao diện tối / Giao diện sáng** ở góc dưới thanh bên đổi chế độ ngay, không cần khởi động lại; lựa chọn được lưu lại. Lần đầu chạy, justAV theo chế độ ứng dụng của Windows (Settings → Personalization → Colors). Chế độ tối áp dụng cho cửa sổ chính, hộp thoại, cảnh báo, thanh tiêu đề và thanh cuộn (Windows 10 1809 trở lên). Màu chữ ở cả hai chế độ đạt độ tương phản tối thiểu 4.5:1.
 
 ## Giám sát tường lửa (từ bản 2.2.0)
 

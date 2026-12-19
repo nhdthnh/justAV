@@ -19,7 +19,7 @@ namespace JustAV
     static class Program
     {
         /// <summary>Phiên bản ứng dụng (Major.Minor.Build). Tag release trên GitHub phải là "v" + Version.</summary>
-        public const string Version = "2.4.1";
+        public const string Version = "2.5.0";
         const string ShowName = "justAV.Show", ExitName = "justAV.Exit", MutexName = "justAV.SingleInstance";
         public static string DefaultData
         { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "justAV"); } }
@@ -76,6 +76,7 @@ namespace JustAV
                 using (var core = new Core(DefaultData))
                 using (var agent = new Agent(core, show, exit))
                 {
+                    Theme.Init(core.Get("theme", ""));
                     core.SetRealtime(core.Flag("realtime"));
                     core.Updater.Start();
                     core.AppUpdate.Start();
@@ -250,10 +251,11 @@ namespace JustAV
             else row.Controls.Add(Theme.Btn("Để sau", false, Close));
             all.Dock = DockStyle.Bottom;
             body.Controls.Add(why); body.Controls.Add(path); body.Controls.Add(name); body.Controls.Add(all); body.Controls.Add(row);
-            var head = new Label { Dock = DockStyle.Top, Height = 46, ForeColor = Color.White, BackColor = bad ? Theme.Danger : Theme.Warn, TextAlign = ContentAlignment.MiddleLeft,
+            var head = new Label { Dock = DockStyle.Top, Height = 46, ForeColor = Color.White, BackColor = bad ? Theme.DangerBg : Theme.WarnBg, TextAlign = ContentAlignment.MiddleLeft,
                 Padding = new Padding(16, 0, 0, 0), Font = new Font("Segoe UI Semibold", 12f),
                 Text = held ? "Đã cách ly một tệp" + (bad ? " độc hại" : " đáng ngờ") : bad ? "Phát hiện mã độc, chưa cách ly được" : "Phát hiện tệp đáng ngờ" };
             Controls.Add(body); Controls.Add(head);
+            Theme.Apply(this);
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }

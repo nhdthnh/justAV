@@ -81,19 +81,31 @@ namespace JustAV
             for (int i = names.Length - 1; i >= 0; i--)
             {
                 int n = i;
-                var b = new Button { Text = names[i], Dock = DockStyle.Top, Height = 46, FlatStyle = FlatStyle.Flat, ForeColor = Color.White,
-                    TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(18, 0, 0, 0), BackColor = Theme.Side };
-                b.FlatAppearance.BorderSize = 0;
-                b.FlatAppearance.MouseOverBackColor = Color.FromArgb(40, 54, 74);
+                var b = Theme.NavBtn(names[i]);
                 b.Click += (s, e) => ShowPage(n);
                 side.Controls.Add(b); nav.Insert(0, b);
             }
             side.Controls.Add(new Label { Text = "justAV", Dock = DockStyle.Top, Height = 72, ForeColor = Color.White,
                 Font = new Font("Segoe UI Semibold", 16f), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(16, 0, 0, 0) });
+            // Góc dưới thanh bên: nút đổi giao diện sáng/tối và tên tác giả.
+            themeBtn = Theme.NavBtn("");
+            themeBtn.Dock = DockStyle.Bottom; themeBtn.Height = 42; themeBtn.Font = new Font("Segoe UI", 9.5f);
+            themeBtn.Click += (s, e) => { Theme.Set(!Theme.Dark); core.Set("theme", Theme.Dark ? "1" : "0"); };
+            Theme.Changed += OnThemeChanged;
+            UpdateThemeButton();
+            var author = new Label { Text = "Phiên bản " + Program.Version + "\nTác giả: " + Theme.Author, Dock = DockStyle.Bottom, Height = 52,
+                ForeColor = Color.FromArgb(170, 182, 198), Font = new Font("Segoe UI", 8.5f), Padding = new Padding(18, 0, 0, 10), TextAlign = ContentAlignment.BottomLeft };
+            side.Controls.Add(themeBtn); side.Controls.Add(author);
             foreach (var p in new[] { Overview(), ScanPage(), QuarantinePage(), FirewallPanel(), LogPage() })
             { p.Dock = DockStyle.Fill; main.Controls.Add(p); pages.Add(p); }
             ShowPage(0);
+            Theme.Apply(this);
         }
+
+        Button themeBtn;
+        int current;
+        void OnThemeChanged() { ShowPage(current); UpdateThemeButton(); }
+        void UpdateThemeButton() { themeBtn.Text = Theme.Dark ? "☀  Giao diện sáng" : "☾  Giao diện tối"; }
 
         // Thêm theo thứ tự từ trên xuống; điều khiển cuối chiếm phần còn lại nếu fill = true.
         static Panel Stack(bool fill, params Control[] items)
@@ -249,7 +261,7 @@ namespace JustAV
             var w = core.Firewall;
             bool[] on = w.ProfileOn;
             bool known = on.Length == 3, allOn = known && on.All(b => b), allOff = known && on.All(b => !b);
-            fwBanner.BackColor = !known ? Theme.Muted : allOn ? Theme.Good : allOff ? Theme.Danger : Theme.Warn;
+            fwBanner.BackColor = !known ? Theme.MutedBg : allOn ? Theme.GoodBg : allOff ? Theme.DangerBg : Theme.WarnBg;
             fwTitle.Text = !known ? "Đang đọc tường lửa…" : allOn ? "Tường lửa đang BẬT" : allOff ? "Tường lửa đang TẮT" : "Tường lửa đang tắt ở một số mạng";
             fwText.Text = !known ? "" : allOn ? "Máy được chặn khỏi kết nối lạ từ bên ngoài. Dùng các nút bên dưới để chặn hoặc cho phép từng chương trình."
                 : allOff ? "Máy khác trong mạng có thể kết nối thẳng vào máy này. Nên bật lại ngay."
@@ -362,7 +374,7 @@ namespace JustAV
         int Choose(string title, string intro, string ok, string[] options, Control extra = null)
         {
             using (var d = new Form { Text = title, ClientSize = new Size(560, 150 + options.Length * 50 + (extra == null ? 0 : extra.Height)), FormBorderStyle = FormBorderStyle.FixedDialog,
-                StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, Font = Font, BackColor = Color.White,
+                StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, Font = Font, BackColor = Theme.Surface,
                 AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi })
             {
                 var radios = options.Select((o, i) => new RadioButton { Text = o, Height = 50, Checked = i == 0 }).ToArray();
@@ -374,6 +386,7 @@ namespace JustAV
                 var body = Stack(false, items.ToArray());
                 body.Dock = DockStyle.Fill; d.Padding = new Padding(20, 14, 20, 10);
                 d.Controls.Add(body);
+                Theme.Apply(d);
                 if (d.ShowDialog(this) != DialogResult.OK) return -1;
                 return Array.FindIndex(radios, r => r.Checked);
             }
@@ -467,6 +480,7 @@ namespace JustAV
 
         public void ShowPage(int n)
         {
+            current = n;
             for (int i = 0; i < pages.Count; i++)
             {
                 pages[i].Visible = i == n;
@@ -490,7 +504,7 @@ namespace JustAV
             if (avTick++ % 25 == 0) otherAv = Core.HasOtherAntivirus();
             long n = core.Engine.HashCount;
             bool on = core.Monitor != null, thin = n < EnoughHashes && !otherAv, danger = found.Items.Cast<ListViewItem>().Any(i => ((ScanResult)i.Tag).Level == Level.Malicious);
-            banner.BackColor = danger ? Theme.Danger : on && !thin ? Theme.Good : Theme.Warn;
+            banner.BackColor = danger ? Theme.DangerBg : on && !thin ? Theme.GoodBg : Theme.WarnBg;
             statusTitle.Text = danger ? "Có mã độc chưa xử lý" : !on ? "Bảo vệ thời gian thực đang tắt" : thin ? "Đang giám sát, nhưng thiếu dữ liệu nhận diện" : "Đang giám sát";
             statusText.Text = danger ? "Mở mục Quét để xem và cách ly các tệp này."
                 : !on ? "Tệp mới sẽ không được kiểm tra tự động. Hãy bật lại bên dưới."
@@ -503,7 +517,7 @@ namespace JustAV
             RefreshFirewall();
             var pend = core.AppUpdate.Pending;
             appState.Text = "Phiên bản " + Program.Version + "   •   " + core.AppUpdate.Status;
-            appState.ForeColor = pend != null ? Theme.Accent : Theme.Muted;
+            appState.ForeColor = pend != null ? Theme.Link : Theme.Muted;
             var j = job;
             if (j != null) { Drain(j); scanStatus.Text = "Đã quét " + j.Scanned.ToString("N0") + " tệp…\n" + j.Current; }
         }
@@ -511,13 +525,14 @@ namespace JustAV
         void AskKey()
         {
             using (var d = new Form { Text = "Khóa cập nhật MalwareBazaar", ClientSize = new Size(520, 210), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
-                MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, Font = Font, BackColor = Color.White, AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi })
+                MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, Font = Font, BackColor = Theme.Surface, AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi })
             {
                 var t = new TextBox { Dock = DockStyle.Top, UseSystemPasswordChar = true, Text = core.Key };
                 var body = Stack(false, Note("Đăng ký khóa miễn phí tại trang của abuse.ch rồi dán vào đây. Ứng dụng sẽ tải danh sách mẫu mới mỗi giờ. Khóa được mã hóa theo tài khoản Windows của bạn.", 66), t, Gap(14),
                     Row(Btn("Lưu và cập nhật", true, () => { d.DialogResult = DialogResult.OK; }), Btn("Mở trang đăng ký", false, () => Process.Start("https://auth.abuse.ch/"))));
                 body.Dock = DockStyle.Fill; d.Padding = new Padding(20, 16, 20, 10);
                 d.Controls.Add(body);
+                Theme.Apply(d);
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 core.Key = t.Text.Trim();
                 core.Updater.Now();
@@ -527,13 +542,14 @@ namespace JustAV
         void AskVtKey()
         {
             using (var d = new Form { Text = "Khóa VirusTotal", ClientSize = new Size(520, 230), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
-                MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, Font = Font, BackColor = Color.White, AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi })
+                MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, Font = Font, BackColor = Theme.Surface, AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi })
             {
                 var t = new TextBox { Dock = DockStyle.Top, UseSystemPasswordChar = true, Text = core.VtKey };
                 var body = Stack(false, Note("Dán khóa API VirusTotal (miễn phí) vào đây. justAV sẽ đối chiếu MÃ HASH của những tệp lạ chưa ký với khoảng 70 chương trình diệt virus trên VirusTotal — bắt được cả mã độc trong crack mà kho nội bộ chưa có. Chỉ mã hash được gửi đi, không gửi nội dung tệp. Khóa được mã hóa theo tài khoản Windows của bạn.", 96), t, Gap(14),
                     Row(Btn("Lưu", true, () => { d.DialogResult = DialogResult.OK; }), Btn("Lấy khóa miễn phí", false, () => Process.Start("https://www.virustotal.com/gui/my-apikey"))));
                 body.Dock = DockStyle.Fill; d.Padding = new Padding(20, 16, 20, 10);
                 d.Controls.Add(body);
+                Theme.Apply(d);
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 core.VtKey = t.Text.Trim();
             }
@@ -693,7 +709,7 @@ namespace JustAV
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             timer.Dispose();
-            core.Logged -= OnLogged; core.Detected -= OnDetected;
+            core.Logged -= OnLogged; core.Detected -= OnDetected; Theme.Changed -= OnThemeChanged;
             if (job != null) job.Cancel();
             base.OnFormClosed(e);
         }
