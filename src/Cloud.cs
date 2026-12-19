@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -76,7 +76,7 @@ namespace JustAV
                 catch (Exception ex)
                 {
                     if (!(ex is WebException || ex is IOException || ex is FormatException)) throw; // luồng nền không được chết
-                    Status = "Lỗi tra cứu đám mây: " + ex.Message;
+                    Status = L.T("Lỗi tra cứu đám mây: ", "Cloud lookup error: ") + ex.Message;
                 }
             }
         }
@@ -91,7 +91,7 @@ namespace JustAV
             RollDay();
             if (dayCount >= DailyCap)
             {
-                Status = "Đã đạt hạn mức tra cứu VirusTotal trong ngày";
+                Status = L.T("Đã đạt hạn mức tra cứu VirusTotal trong ngày", "Daily VirusTotal lookup limit reached");
                 Requeue(path, sha);
                 stop.WaitOne(60000);
                 return;
@@ -106,19 +106,19 @@ namespace JustAV
             {
                 mal = ParseMalicious(r.Body);
                 Store(sha, mal);
-                Status = "Đã tra cứu VirusTotal lúc " + DateTime.Now.ToString("HH:mm dd/MM");
+                Status = L.T("Đã tra cứu VirusTotal lúc ", "VirusTotal checked at ") + DateTime.Now.ToString("HH:mm dd/MM");
                 Act(path, sha, mal);
             }
             else if (r.Status == 404) Store(sha, 0); // VirusTotal chưa từng thấy tệp này: không kết luận là độc
             else if (r.Status == 401 || r.Status == 403)
             {
-                Status = "Khóa VirusTotal không hợp lệ hoặc bị từ chối";
+                Status = L.T("Khóa VirusTotal không hợp lệ hoặc bị từ chối", "VirusTotal key is invalid or was rejected");
                 core.Log("VirusTotal", Status); // không bao giờ ghi khóa
                 stop.WaitOne(300000);
             }
             else if (r.Status == 429)
             {
-                Status = "VirusTotal báo vượt hạn mức, sẽ thử lại";
+                Status = L.T("VirusTotal báo vượt hạn mức, sẽ thử lại", "VirusTotal rate limit hit; will retry");
                 dayCount--; // lượt bị từ chối không tính
                 Requeue(path, sha);
                 stop.WaitOne(60000);

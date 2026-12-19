@@ -85,6 +85,10 @@ Mở bộ cài sẽ hiện cửa sổ chọn ngôn ngữ **Tiếng Việt / Engl
 - Chọn ngôn ngữ khi cài im lặng: thêm `/lang:en` hoặc `/lang:vi`
 - Khóa được mã hóa theo tài khoản Windows của từng máy (DPAPI), **không** nhúng sẵn trong bộ cài.
 
+## Tiếng Việt / English (từ bản 2.7.0)
+
+Nút **Language: English / Ngôn ngữ: Tiếng Việt** ở góc dưới thanh bên đổi ngôn ngữ toàn bộ giao diện (cửa sổ, menu khay, thông báo, hộp thoại, cảnh báo) ngay lập tức; lựa chọn được lưu lại. Lần đầu chạy, justAV dùng ngôn ngữ đã chọn trong bộ cài, nếu không có thì theo ngôn ngữ Windows. Dòng nhật ký đã ghi giữ nguyên ngôn ngữ lúc ghi; tên mẫu phát hiện (như `Hash.MaDocDaBiet`) không dịch.
+
 ## Quét nền, tạm tắt bảo vệ, thoát (từ bản 2.6.0)
 
 - **Đóng cửa sổ khi đang quét:** việc quét chạy tiếp trong nền, có thông báo ở khay. Quét xong sẽ báo kết quả; có phát hiện thì nhấn thông báo để xem và cách ly.

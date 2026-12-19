@@ -98,7 +98,7 @@ namespace JustAV
             var main = new Panel { Dock = DockStyle.Fill, Padding = new Padding(28, 22, 28, 22) };
             var side = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Side };
             Controls.Add(main); Controls.Add(side);
-            string[] names = { "Tổng quan", "Quét", "Cách ly", "Tường lửa", "Nhật ký" };
+            string[] names = { L.T("Tổng quan", "Overview"), L.T("Quét", "Scan"), L.T("Cách ly", "Quarantine"), L.T("Tường lửa", "Firewall"), L.T("Nhật ký", "Log") };
             for (int i = names.Length - 1; i >= 0; i--)
             {
                 int n = i;
@@ -114,9 +114,16 @@ namespace JustAV
             themeBtn.Click += (s, e) => { Theme.Set(!Theme.Dark); core.Set("theme", Theme.Dark ? "1" : "0"); };
             Theme.Changed += OnThemeChanged;
             UpdateThemeButton();
-            var author = new Label { Text = "Phiên bản " + Program.Version + "\nTác giả: " + Theme.Author, Dock = DockStyle.Bottom, Height = 52,
+            var author = new Label { Text = L.T("Phiên bản ", "Version ") + Program.Version + L.T("\nTác giả: ", "\nAuthor: ") + Theme.Author, Dock = DockStyle.Bottom, Height = 52,
                 ForeColor = Color.FromArgb(170, 182, 198), Font = new Font("Segoe UI", 8.5f), Padding = new Padding(18, 0, 0, 10), TextAlign = ContentAlignment.BottomLeft };
-            side.Controls.Add(themeBtn); side.Controls.Add(author);
+            var langBtn = Theme.NavBtn(L.T("Language: English", "Ngôn ngữ: Tiếng Việt"));
+            langBtn.Dock = DockStyle.Bottom; langBtn.Height = 42; langBtn.Font = themeBtn.Font;
+            langBtn.Click += (s, e) =>
+            {
+                if (Scanning) { MessageBox.Show(this, L.T("Hãy đợi quét xong (hoặc bấm Dừng) rồi đổi ngôn ngữ.", "Wait for the scan to finish (or click Stop), then change the language."), "justAV"); return; }
+                L.Set(core, !L.En);
+            };
+            side.Controls.Add(langBtn); side.Controls.Add(themeBtn); side.Controls.Add(author);
             foreach (var p in new[] { Overview(), ScanPage(), QuarantinePage(), FirewallPanel(), LogPage() })
             { p.Dock = DockStyle.Fill; main.Controls.Add(p); pages.Add(p); }
             ShowPage(0);
@@ -125,8 +132,9 @@ namespace JustAV
 
         Button themeBtn;
         int current;
+        public int CurrentPage { get { return current; } }
         void OnThemeChanged() { ShowPage(current); UpdateThemeButton(); }
-        void UpdateThemeButton() { themeBtn.Text = Theme.Dark ? "☀  Giao diện sáng" : "☾  Giao diện tối"; }
+        void UpdateThemeButton() { themeBtn.Text = Theme.Dark ? L.T("☀  Giao diện sáng", "☀  Light mode") : L.T("☾  Giao diện tối", "☾  Dark mode"); }
 
         // Thêm theo thứ tự từ trên xuống; điều khiển cuối chiếm phần còn lại nếu fill = true.
         static Panel Stack(bool fill, params Control[] items)
@@ -169,41 +177,41 @@ namespace JustAV
             banner.Controls.Add(statusText); banner.Controls.Add(statusTitle);
             dbState = Note("", 28); dbState.ForeColor = Theme.Ink;
             stats = Note("", 28);
-            realtime = new CheckBox { Text = "Bảo vệ thời gian thực (tệp mới, chương trình mới, USB)", Height = 32 };
-            holdSus = new CheckBox { Text = "Cách ly cả tệp đáng ngờ trước khi hỏi (tắt nếu hay bị báo nhầm)", Height = 32 };
-            autostart = new CheckBox { Text = "Khởi động cùng Windows", Height = 32 };
-            autoUpdate = new CheckBox { Text = "Tự động tải và cài phiên bản justAV mới (từ GitHub Releases)", Height = 32 };
+            realtime = new CheckBox { Text = L.T("Bảo vệ thời gian thực (tệp mới, chương trình mới, USB)", "Real-time protection (new files, new programs, USB)"), Height = 32 };
+            holdSus = new CheckBox { Text = L.T("Cách ly cả tệp đáng ngờ trước khi hỏi (tắt nếu hay bị báo nhầm)", "Also quarantine suspicious files before asking (turn off if you get false alarms)"), Height = 32 };
+            autostart = new CheckBox { Text = L.T("Khởi động cùng Windows", "Start with Windows"), Height = 32 };
+            autoUpdate = new CheckBox { Text = L.T("Tự động tải và cài phiên bản justAV mới (từ GitHub Releases)", "Automatically download and install new justAV versions (from GitHub Releases)"), Height = 32 };
             appState = Note("", 28);
-            var row = Row(Btn("Quét nhanh", true, () => { ShowPage(1); StartQuick(); }),
-                Btn("Cập nhật ngay", false, core.Updater.Now),
-                Btn("Khóa cập nhật…", false, AskKey),
-                Btn("Nhập danh sách hash…", false, ImportHashes));
-            var row2 = Row(Btn("Khóa VirusTotal…", false, AskVtKey), Btn("Kiểm tra phiên bản mới", false, CheckAppUpdate));
-            if (!Setup.Installed) row2.Controls.Add(Btn("Cài vào máy này", false, InstallHere));
-            return Stack(false, Title("Tổng quan"), banner, Gap(14), dbState, stats, appState, Gap(6), realtime, holdSus, autostart, autoUpdate, Gap(8), row, row2, Gap(8),
-                Note("Không phần mềm nào chặn được mọi mã độc. Khi không có antivirus khác, justAV chỉ nhận ra mẫu đã có trong kho và một số dấu hiệu đáng ngờ. Hãy cập nhật Windows và sao lưu dữ liệu quan trọng.", 50));
+            var row = Row(Btn(L.T("Quét nhanh", "Quick scan"), true, () => { ShowPage(1); StartQuick(); }),
+                Btn(L.T("Cập nhật ngay", "Update now"), false, core.Updater.Now),
+                Btn(L.T("Khóa cập nhật…", "Update key…"), false, AskKey),
+                Btn(L.T("Nhập danh sách hash…", "Import hash list…"), false, ImportHashes));
+            var row2 = Row(Btn(L.T("Khóa VirusTotal…", "VirusTotal key…"), false, AskVtKey), Btn(L.T("Kiểm tra phiên bản mới", "Check for new version"), false, CheckAppUpdate));
+            if (!Setup.Installed) row2.Controls.Add(Btn(L.T("Cài vào máy này", "Install on this PC"), false, InstallHere));
+            return Stack(false, Title(L.T("Tổng quan", "Overview")), banner, Gap(14), dbState, stats, appState, Gap(6), realtime, holdSus, autostart, autoUpdate, Gap(8), row, row2, Gap(8),
+                Note(L.T("Không phần mềm nào chặn được mọi mã độc. Khi không có antivirus khác, justAV chỉ nhận ra mẫu đã có trong kho và một số dấu hiệu đáng ngờ. Hãy cập nhật Windows và sao lưu dữ liệu quan trọng.", "No software stops all malware. Without another antivirus, justAV only recognizes samples already in its database and some suspicious signs. Keep Windows updated and back up important data."), 50));
         }
 
         Panel ScanPage()
         {
-            btnQuick = Btn("Quét nhanh", true, StartQuick);
-            btnFolder = Btn("Chọn thư mục…", false, () =>
+            btnQuick = Btn(L.T("Quét nhanh", "Quick scan"), true, StartQuick);
+            btnFolder = Btn(L.T("Chọn thư mục…", "Choose folder…"), false, () =>
             {
-                using (var d = new FolderBrowserDialog { Description = "Chọn thư mục hoặc ổ đĩa cần quét" })
-                    if (d.ShowDialog(this) == DialogResult.OK) StartScan("Quét " + d.SelectedPath, Targets.Walk(d.SelectedPath));
+                using (var d = new FolderBrowserDialog { Description = L.T("Chọn thư mục hoặc ổ đĩa cần quét", "Choose a folder or drive to scan") })
+                    if (d.ShowDialog(this) == DialogResult.OK) StartScan(L.T("Quét ", "Scan ") + d.SelectedPath, Targets.Walk(d.SelectedPath));
             });
-            btnFull = Btn("Quét toàn bộ máy", false, () => StartScan("Quét toàn bộ",
+            btnFull = Btn(L.T("Quét toàn bộ máy", "Full scan"), false, () => StartScan(L.T("Quét toàn bộ", "Full scan"),
                 DriveInfo.GetDrives().Where(d => d.IsReady && (d.DriveType == DriveType.Fixed || d.DriveType == DriveType.Removable)).SelectMany(d => Targets.Walk(d.Name))));
-            btnStop = Btn("Dừng", false, () => { if (job != null) job.Cancel(); });
+            btnStop = Btn(L.T("Dừng", "Stop"), false, () => { if (job != null) job.Cancel(); });
             btnStop.Enabled = false;
             progress = new ProgressBar { Height = 6, Style = ProgressBarStyle.Continuous };
-            scanStatus = new Label { Height = 48, Text = "Chưa quét.", Padding = new Padding(0, 6, 0, 0), AutoEllipsis = true };
-            found = Table(true, new[] { "Mức độ", "Tên", "Tệp", "Lý do" }, new[] { 14, 22, 36, 28 });
-            btnQuar = Btn("Cách ly mục đã chọn", true, QuarantineChecked);
+            scanStatus = new Label { Height = 48, Text = L.T("Chưa quét.", "Not scanned yet."), Padding = new Padding(0, 6, 0, 0), AutoEllipsis = true };
+            found = Table(true, new[] { L.T("Mức độ", "Level"), L.T("Tên", "Name"), L.T("Tệp", "File"), L.T("Lý do", "Reason") }, new[] { 14, 22, 36, 28 });
+            btnQuar = Btn(L.T("Cách ly mục đã chọn", "Quarantine selected"), true, QuarantineChecked);
             btnQuar.Enabled = false;
             found.ItemChecked += (s, e) => btnQuar.Enabled = found.CheckedItems.Count > 0;
-            return Stack(true, Title("Quét"), Row(btnQuick, btnFolder, btnFull, btnStop), progress, scanStatus,
-                Row(btnQuar, Btn("Mở vị trí tệp", false, () =>
+            return Stack(true, Title(L.T("Quét", "Scan")), Row(btnQuick, btnFolder, btnFull, btnStop), progress, scanStatus,
+                Row(btnQuar, Btn(L.T("Mở vị trí tệp", "Open file location"), false, () =>
                 {
                     if (found.SelectedItems.Count > 0) Process.Start("explorer.exe", "/select,\"" + ((ScanResult)found.SelectedItems[0].Tag).Path + "\"");
                 })), found);
@@ -211,22 +219,22 @@ namespace JustAV
 
         Panel QuarantinePage()
         {
-            qlist = Table(false, new[] { "Thời gian", "Tên", "Vị trí gốc" }, new[] { 20, 28, 52 });
-            return Stack(true, Title("Cách ly"), Note("Tệp ở đây đã bị vô hiệu hóa và không thể chạy.", 28),
-                Row(Btn("Khôi phục", false, () => WithQuarantined("Khôi phục và đưa vào danh sách tin cậy {0} tệp? Chỉ làm vậy khi bạn chắc chắn tệp an toàn.",
-                        q => { core.Engine.Allow(q.Sha256); core.Quarantine.Restore(q); core.Log("Khôi phục", q.OriginalPath); })),
-                    Btn("Xóa vĩnh viễn", false, () => WithQuarantined("Xóa vĩnh viễn {0} tệp? Không thể hoàn tác.",
-                        q => { core.Quarantine.Delete(q); core.Log("Xóa vĩnh viễn", q.OriginalPath); }))), qlist);
+            qlist = Table(false, new[] { L.T("Thời gian", "Time"), L.T("Tên", "Name"), L.T("Vị trí gốc", "Original location") }, new[] { 20, 28, 52 });
+            return Stack(true, Title(L.T("Cách ly", "Quarantine")), Note(L.T("Tệp ở đây đã bị vô hiệu hóa và không thể chạy.", "Files here are disabled and cannot run."), 28),
+                Row(Btn(L.T("Khôi phục", "Restore"), false, () => WithQuarantined(L.T("Khôi phục và đưa vào danh sách tin cậy {0} tệp? Chỉ làm vậy khi bạn chắc chắn tệp an toàn.", "Restore and trust {0} file(s)? Only do this if you are sure they are safe."),
+                        q => { core.Engine.Allow(q.Sha256); core.Quarantine.Restore(q); core.Log(L.T("Khôi phục", "Restore"), q.OriginalPath); })),
+                    Btn(L.T("Xóa vĩnh viễn", "Delete permanently"), false, () => WithQuarantined(L.T("Xóa vĩnh viễn {0} tệp? Không thể hoàn tác.", "Permanently delete {0} file(s)? This cannot be undone."),
+                        q => { core.Quarantine.Delete(q); core.Log(L.T("Xóa vĩnh viễn", "Delete permanently"), q.OriginalPath); }))), qlist);
         }
 
-        static readonly string[] FwFilters = { "Tất cả rule", "Đang bật", "Vào – cho phép", "Vào – chặn", "Ra – cho phép", "Ra – chặn",
-            "Chương trình được cho phép", "Đáng chú ý", "Do justAV tạo" };
+        static string[] FwFilters { get { return new[] { L.T("Tất cả rule", "All rules"), L.T("Đang bật", "Enabled"), L.T("Vào – cho phép", "In – allow"), L.T("Vào – chặn", "In – block"), L.T("Ra – cho phép", "Out – allow"), L.T("Ra – chặn", "Out – block"),
+            L.T("Chương trình được cho phép", "Allowed programs"), L.T("Đáng chú ý", "Noteworthy"), L.T("Do justAV tạo", "Created by justAV") }; } }
 
         Panel FirewallPanel()
         {
             fwTitle = new Label { Dock = DockStyle.Top, Height = 36, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 15f) };
             fwText = new Label { Dock = DockStyle.Fill, ForeColor = Color.White };
-            fwPower = Btn("Tắt tường lửa", false, TogglePower);
+            fwPower = Btn(L.T("Tắt tường lửa", "Turn firewall off"), false, TogglePower);
             fwPower.Dock = DockStyle.Fill; fwPower.AutoSize = false; fwPower.MinimumSize = Size.Empty; fwPower.Margin = Padding.Empty;
             var powerBox = new Panel { Dock = DockStyle.Right, Width = 180, Padding = new Padding(10, 12, 0, 14) };
             powerBox.Controls.Add(fwPower);
@@ -234,25 +242,25 @@ namespace JustAV
             fwBanner.Controls.Add(fwText); fwBanner.Controls.Add(fwTitle); fwBanner.Controls.Add(powerBox); // nút docks trước: chiếm hết chiều cao bên phải
 
             fwState = Note("", 26);
-            fwAlerts = new CheckBox { Text = "Thông báo khi rule tường lửa thay đổi hoặc tường lửa bị tắt", Height = 30 };
+            fwAlerts = new CheckBox { Text = L.T("Thông báo khi rule tường lửa thay đổi hoặc tường lửa bị tắt", "Notify when firewall rules change or the firewall is turned off"), Height = 30 };
             fwFilter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, Margin = new Padding(0, 4, 10, 0) };
             fwFilter.Items.AddRange(FwFilters); fwFilter.SelectedIndex = 1;
             fwFilter.SelectedIndexChanged += (s, e) => fwShown = -1;
             fwSearch = new TextBox { Width = 200, Margin = new Padding(0, 5, 10, 0) };
             fwSearch.TextChanged += (s, e) => fwShown = -1;
-            var cue = new Label { Text = "Tìm:", AutoSize = true, Margin = new Padding(0, 9, 4, 0) };
-            var actions = Row(Btn("Chặn một chương trình…", true, BlockProgram), Btn("Cho phép một chương trình…", false, AllowProgram),
-                Btn("Mở hoặc chặn cổng…", false, PortRule), Btn("Nâng cao…", false, () => Process.Start("wf.msc")));
-            fwRules = Table(false, new[] { "Hướng", "Hành động", "Bật", "Tên rule", "Chương trình / dịch vụ", "Giao thức, cổng", "Hồ sơ" }, new[] { 6, 9, 5, 25, 32, 12, 11 });
+            var cue = new Label { Text = L.T("Tìm:", "Find:"), AutoSize = true, Margin = new Padding(0, 9, 4, 0) };
+            var actions = Row(Btn(L.T("Chặn một chương trình…", "Block a program…"), true, BlockProgram), Btn(L.T("Cho phép một chương trình…", "Allow a program…"), false, AllowProgram),
+                Btn(L.T("Mở hoặc chặn cổng…", "Open or block a port…"), false, PortRule), Btn(L.T("Nâng cao…", "Advanced…"), false, () => Process.Start("wf.msc")));
+            fwRules = Table(false, new[] { L.T("Hướng", "Direction"), L.T("Hành động", "Action"), L.T("Bật", "On"), L.T("Tên rule", "Rule name"), L.T("Chương trình / dịch vụ", "Program / service"), L.T("Giao thức, cổng", "Protocol, port"), L.T("Hồ sơ", "Profiles") }, new[] { 6, 9, 5, 25, 32, 12, 11 });
             fwRules.SelectedIndexChanged += (s, e) => UpdateFwButtons();
             fwRules.DoubleClick += (s, e) => ToggleSelected();
-            fwToggle = Btn("Tắt rule đã chọn", false, ToggleSelected);
-            fwDelete = Btn("Xóa rule đã chọn", false, DeleteSelected);
-            fwChanges = Table(false, new[] { "Thời gian", "Thay đổi" }, new[] { 16, 84 });
-            var bottom = Stack(true, Row(fwToggle, fwDelete, new Label { Text = "Mẹo: nhấn đúp vào một rule để bật/tắt nhanh.", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(4, 9, 0, 0) }),
-                new Label { Text = "Thay đổi gần đây", Height = 24, Font = new Font("Segoe UI Semibold", 10f) }, fwChanges);
+            fwToggle = Btn(L.T("Tắt rule đã chọn", "Disable selected rule"), false, ToggleSelected);
+            fwDelete = Btn(L.T("Xóa rule đã chọn", "Delete selected rule"), false, DeleteSelected);
+            fwChanges = Table(false, new[] { L.T("Thời gian", "Time"), L.T("Thay đổi", "Change") }, new[] { 16, 84 });
+            var bottom = Stack(true, Row(fwToggle, fwDelete, new Label { Text = L.T("Mẹo: nhấn đúp vào một rule để bật/tắt nhanh.", "Tip: double-click a rule to toggle it."), AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(4, 9, 0, 0) }),
+                new Label { Text = L.T("Thay đổi gần đây", "Recent changes"), Height = 24, Font = new Font("Segoe UI Semibold", 10f) }, fwChanges);
             bottom.Dock = DockStyle.Bottom; bottom.Height = 50 + 24 + 110;
-            var top = Stack(false, Title("Tường lửa"), fwBanner, Gap(8), actions, fwState, fwAlerts, Row(fwFilter, cue, fwSearch, Btn("Làm mới", false, core.Firewall.Now)));
+            var top = Stack(false, Title(L.T("Tường lửa", "Firewall")), fwBanner, Gap(8), actions, fwState, fwAlerts, Row(fwFilter, cue, fwSearch, Btn(L.T("Làm mới", "Refresh"), false, core.Firewall.Now)));
             top.Dock = DockStyle.Top; top.Height = 46 + 92 + 8 + 50 + 26 + 30 + 50;
             fwRules.Dock = DockStyle.Fill;
             var p = new Panel();
@@ -283,11 +291,11 @@ namespace JustAV
             bool[] on = w.ProfileOn;
             bool known = on.Length == 3, allOn = known && on.All(b => b), allOff = known && on.All(b => !b);
             fwBanner.BackColor = !known ? Theme.MutedBg : allOn ? Theme.GoodBg : allOff ? Theme.DangerBg : Theme.WarnBg;
-            fwTitle.Text = !known ? "Đang đọc tường lửa…" : allOn ? "Tường lửa đang BẬT" : allOff ? "Tường lửa đang TẮT" : "Tường lửa đang tắt ở một số mạng";
-            fwText.Text = !known ? "" : allOn ? "Máy được chặn khỏi kết nối lạ từ bên ngoài. Dùng các nút bên dưới để chặn hoặc cho phép từng chương trình."
-                : allOff ? "Máy khác trong mạng có thể kết nối thẳng vào máy này. Nên bật lại ngay."
-                : "Đang tắt: " + string.Join(", ", new[] { "Domain (mạng công ty)", "Private (mạng nhà)", "Public (mạng công cộng)" }.Where((n, i) => !on[i])) + ". Nên bật lại.";
-            fwPower.Text = known && !allOn ? "Bật tường lửa" : "Tắt tường lửa";
+            fwTitle.Text = !known ? L.T("Đang đọc tường lửa…", "Reading firewall…") : allOn ? L.T("Tường lửa đang BẬT", "Firewall is ON") : allOff ? L.T("Tường lửa đang TẮT", "Firewall is OFF") : L.T("Tường lửa đang tắt ở một số mạng", "Firewall is off for some networks");
+            fwText.Text = !known ? "" : allOn ? L.T("Máy được chặn khỏi kết nối lạ từ bên ngoài. Dùng các nút bên dưới để chặn hoặc cho phép từng chương trình.", "This PC is shielded from unknown incoming connections. Use the buttons below to block or allow individual programs.")
+                : allOff ? L.T("Máy khác trong mạng có thể kết nối thẳng vào máy này. Nên bật lại ngay.", "Other devices on the network can connect directly to this PC. Turn it back on now.")
+                : L.T("Đang tắt: ", "Off for: ") + string.Join(", ", new[] { L.T("Domain (mạng công ty)", "Domain (work network)"), L.T("Private (mạng nhà)", "Private (home network)"), L.T("Public (mạng công cộng)", "Public (public network)") }.Where((n, i) => !on[i])) + L.T(". Nên bật lại.", ". Turn it back on.");
+            fwPower.Text = known && !allOn ? L.T("Bật tường lửa", "Turn firewall on") : L.T("Tắt tường lửa", "Turn firewall off");
             fwPower.Enabled = known && !fwBusy;
             fwState.Text = w.Status;
             if (!pages[FirewallPage].Visible) return;
@@ -309,12 +317,12 @@ namespace JustAV
                 .OrderBy(r => r.MadeByJustAV ? 0 : 1).ThenBy(r => r.Inbound ? 0 : 1).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
             fwRules.BeginUpdate(); fwRules.Items.Clear();
             foreach (var r in rows)
-                fwRules.Items.Add(new ListViewItem(new[] { r.DirText, r.ActionText, r.Enabled ? "Có" : "Không", r.Name, r.Target, r.Ports, r.Profiles })
+                fwRules.Items.Add(new ListViewItem(new[] { r.DirText, r.ActionText, r.Enabled ? L.T("Có", "Yes") : L.T("Không", "No"), r.Name, r.Target, r.Ports, r.Profiles })
                 {
                     Tag = r, Selected = keep.Contains(r.Key),
                     ForeColor = r.Risky ? Theme.Warn : !r.Enabled ? Theme.Muted : !r.Allow ? Theme.Danger : Theme.Ink,
-                    ToolTipText = r.Name + (r.Group == "" ? "" : " [" + r.Group + "]") + "\n" + r.Target + "\n" + r.Ports + (r.RemoteAddresses == "" || r.RemoteAddresses == "*" ? "" : "\nĐịa chỉ xa: " + r.RemoteAddresses)
-                        + (r.Risky ? "\nĐáng chú ý: cho phép kết nối vào chương trình ở thư mục người dùng hoặc mở mọi cổng." : "")
+                    ToolTipText = r.Name + (r.Group == "" ? "" : " [" + r.Group + "]") + "\n" + r.Target + "\n" + r.Ports + (r.RemoteAddresses == "" || r.RemoteAddresses == "*" ? "" : L.T("\nĐịa chỉ xa: ", "\nRemote address: ") + r.RemoteAddresses)
+                        + (r.Risky ? L.T("\nĐáng chú ý: cho phép kết nối vào chương trình ở thư mục người dùng hoặc mở mọi cổng.", "\nNoteworthy: allows incoming connections to a program in a user folder, or opens all ports.") : "")
                 });
             fwRules.EndUpdate();
             UpdateFwButtons();
@@ -326,7 +334,7 @@ namespace JustAV
         void UpdateFwButtons()
         {
             var sel = SelectedRules();
-            fwToggle.Text = sel.Count > 0 && !sel[0].Enabled ? "Bật rule đã chọn" : "Tắt rule đã chọn";
+            fwToggle.Text = sel.Count > 0 && !sel[0].Enabled ? L.T("Bật rule đã chọn", "Enable selected rule") : L.T("Tắt rule đã chọn", "Disable selected rule");
             fwToggle.Enabled = fwDelete.Enabled = sel.Count > 0 && !fwBusy;
         }
 
@@ -339,16 +347,16 @@ namespace JustAV
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 string err = null; bool cancelled = false;
-                try { act(); core.Log("Tường lửa", done); }
+                try { act(); core.Log(L.T("Tường lửa", "Firewall"), done); }
                 catch (FirewallAdmin.CancelledException) { cancelled = true; }
-                catch (Exception ex) { err = ex.Message; core.Log("Tường lửa", "Không thực hiện được: " + done + " – " + ex.Message); }
+                catch (Exception ex) { err = ex.Message; core.Log(L.T("Tường lửa", "Firewall"), L.T("Không thực hiện được: ", "Failed: ") + done + " – " + ex.Message); }
                 try { core.Firewall.RunOnce(true); } catch (Exception) { } // đọc lại; lỗi đọc đã hiện ở dòng trạng thái lần sau
                 Ui(() =>
                 {
                     fwBusy = false; UseWaitCursor = false; fwShown = fwChangesShown = -1;
                     RefreshFirewall(); UpdateFwButtons();
-                    if (err != null) MessageBox.Show(this, "Không thực hiện được:\n" + err, "justAV – Tường lửa", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    else if (!cancelled) MessageBox.Show(this, done + ".", "justAV – Tường lửa", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    if (err != null) MessageBox.Show(this, L.T("Không thực hiện được:\n", "Failed:\n") + err, L.T("justAV – Tường lửa", "justAV – Firewall"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    else if (!cancelled) MessageBox.Show(this, done + ".", L.T("justAV – Tường lửa", "justAV – Firewall"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 });
             });
         }
@@ -358,11 +366,11 @@ namespace JustAV
             bool[] on = core.Firewall.ProfileOn;
             if (on.Length == 3 && on.All(b => b))
             {
-                if (MessageBox.Show(this, "Tắt tường lửa cho mọi mạng?\n\nKhi tắt, máy khác trong cùng mạng (quán cà phê, công ty…) có thể kết nối thẳng vào máy bạn. Chỉ tắt khi cần thử lỗi kết nối, và nhớ BẬT LẠI ngay sau đó.\n\nWindows sẽ hỏi quyền quản trị.",
-                    "justAV – Tắt tường lửa", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-                FwDo("Đã tắt tường lửa cho mọi mạng", () => FirewallAdmin.SetFirewall(false));
+                if (MessageBox.Show(this, L.T("Tắt tường lửa cho mọi mạng?\n\nKhi tắt, máy khác trong cùng mạng (quán cà phê, công ty…) có thể kết nối thẳng vào máy bạn. Chỉ tắt khi cần thử lỗi kết nối, và nhớ BẬT LẠI ngay sau đó.\n\nWindows sẽ hỏi quyền quản trị.", "Turn off the firewall for all networks?\n\nWhile it is off, other devices on the same network (café, office…) can connect directly to your PC. Only turn it off to troubleshoot connections, and turn it back ON right after.\n\nWindows will ask for administrator permission."),
+                    L.T("justAV – Tắt tường lửa", "justAV – Turn firewall off"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                FwDo(L.T("Đã tắt tường lửa cho mọi mạng", "Firewall turned off for all networks"), () => FirewallAdmin.SetFirewall(false));
             }
-            else FwDo("Đã bật tường lửa cho mọi mạng", () => FirewallAdmin.SetFirewall(true));
+            else FwDo(L.T("Đã bật tường lửa cho mọi mạng", "Firewall turned on for all networks"), () => FirewallAdmin.SetFirewall(true));
         }
 
         void ToggleSelected()
@@ -371,7 +379,7 @@ namespace JustAV
             if (sel.Count == 0 || fwBusy) return;
             bool on = !sel[0].Enabled;
             string what = sel.Count == 1 ? "rule \"" + sel[0].Name + "\"" : sel.Count + " rule";
-            FwDo((on ? "Đã bật " : "Đã tắt ") + what, () => FirewallAdmin.SetEnabled(sel, on));
+            FwDo((on ? L.T("Đã bật ", "Enabled ") : L.T("Đã tắt ", "Disabled ")) + what, () => FirewallAdmin.SetEnabled(sel, on));
         }
 
         void DeleteSelected()
@@ -379,15 +387,15 @@ namespace JustAV
             var sel = SelectedRules();
             if (sel.Count == 0) return;
             bool foreign = sel.Any(r => !r.MadeByJustAV);
-            string q = "Xóa " + (sel.Count == 1 ? "rule \"" + sel[0].Name + "\"" : sel.Count + " rule đã chọn") + "?"
-                + (foreign ? "\n\nCó rule do Windows hoặc chương trình khác tạo. Xóa có thể làm chương trình đó không kết nối được và không lấy lại được. Nếu chỉ muốn thử, hãy chọn TẮT thay vì xóa." : "");
-            if (MessageBox.Show(this, q, "justAV – Xóa rule", MessageBoxButtons.YesNo, foreign ? MessageBoxIcon.Warning : MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            FwDo("Đã xóa " + sel.Count + " rule", () => FirewallAdmin.Delete(sel));
+            string q = L.T("Xóa ", "Delete ") + (sel.Count == 1 ? "rule \"" + sel[0].Name + "\"" : sel.Count + L.T(" rule đã chọn", " selected rules")) + "?"
+                + (foreign ? L.T("\n\nCó rule do Windows hoặc chương trình khác tạo. Xóa có thể làm chương trình đó không kết nối được và không lấy lại được. Nếu chỉ muốn thử, hãy chọn TẮT thay vì xóa.", "\n\nSome rules were created by Windows or other programs. Deleting them can stop those programs from connecting, and they cannot be recovered. To experiment, DISABLE instead of deleting.") : "");
+            if (MessageBox.Show(this, q, L.T("justAV – Xóa rule", "justAV – Delete rule"), MessageBoxButtons.YesNo, foreign ? MessageBoxIcon.Warning : MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            FwDo(L.T("Đã xóa ", "Deleted ") + sel.Count + " rule", () => FirewallAdmin.Delete(sel));
         }
 
         string PickProgram(string title)
         {
-            using (var d = new OpenFileDialog { Title = title, Filter = "Chương trình (*.exe)|*.exe", InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
+            using (var d = new OpenFileDialog { Title = title, Filter = L.T("Chương trình (*.exe)|*.exe", "Programs (*.exe)|*.exe"), InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
                 return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
         }
 
@@ -403,7 +411,7 @@ namespace JustAV
                 items.AddRange(radios);
                 if (extra != null) items.Add(extra);
                 items.Add(Gap(10));
-                items.Add(Row(Btn(ok, true, () => { d.DialogResult = DialogResult.OK; }), Btn("Hủy", false, () => { d.DialogResult = DialogResult.Cancel; })));
+                items.Add(Row(Btn(ok, true, () => { d.DialogResult = DialogResult.OK; }), Btn(L.T("Hủy", "Cancel"), false, () => { d.DialogResult = DialogResult.Cancel; })));
                 var body = Stack(false, items.ToArray());
                 body.Dock = DockStyle.Fill; d.Padding = new Padding(20, 14, 20, 10);
                 d.Controls.Add(body);
@@ -415,41 +423,41 @@ namespace JustAV
 
         void BlockProgram()
         {
-            string exe = PickProgram("Chọn chương trình muốn chặn");
+            string exe = PickProgram(L.T("Chọn chương trình muốn chặn", "Choose the program to block"));
             if (exe == null) return;
             string name = Path.GetFileName(exe);
-            int c = Choose("Chặn " + name, exe, "Chặn", new[]
+            int c = Choose(L.T("Chặn ", "Block ") + name, exe, L.T("Chặn", "Block"), new[]
             {
-                "Chặn vào Internet (khuyên dùng)\nChương trình không gửi hay nhận dữ liệu qua mạng được nữa.",
-                "Chặn máy khác kết nối vào chương trình này",
-                "Chặn cả hai chiều"
+                L.T("Chặn vào Internet (khuyên dùng)\nChương trình không gửi hay nhận dữ liệu qua mạng được nữa.", "Block Internet access (recommended)\nThe program can no longer send or receive data over the network."),
+                L.T("Chặn máy khác kết nối vào chương trình này", "Block other devices from connecting to this program"),
+                L.T("Chặn cả hai chiều", "Block both directions")
             });
             if (c < 0) return;
             var rules = new List<string[]>();
-            if (c != 1) rules.Add(new[] { "justAV – Chặn " + name + " (ra Internet)", "0", "0", exe, "", "" });
-            if (c != 0) rules.Add(new[] { "justAV – Chặn " + name + " (kết nối vào)", "1", "0", exe, "", "" });
-            FwDo("Đã chặn " + name, () => FirewallAdmin.AddMany(rules));
+            if (c != 1) rules.Add(new[] { L.T("justAV – Chặn ", "justAV – Block ") + name + L.T(" (ra Internet)", " (Internet out)"), "0", "0", exe, "", "" });
+            if (c != 0) rules.Add(new[] { L.T("justAV – Chặn ", "justAV – Block ") + name + L.T(" (kết nối vào)", " (incoming)"), "1", "0", exe, "", "" });
+            FwDo(L.T("Đã chặn ", "Blocked ") + name, () => FirewallAdmin.AddMany(rules));
         }
 
         void AllowProgram()
         {
-            string exe = PickProgram("Chọn chương trình muốn cho phép");
+            string exe = PickProgram(L.T("Chọn chương trình muốn cho phép", "Choose the program to allow"));
             if (exe == null) return;
             string name = Path.GetFileName(exe);
             var blocks = core.Firewall.Rules.Where(r => r.MadeByJustAV && !r.Allow && string.Equals(r.App, exe, StringComparison.OrdinalIgnoreCase)).ToList();
-            var unblock = new CheckBox { Text = "Gỡ " + blocks.Count + " rule chặn justAV đã tạo cho chương trình này", Height = 34, Checked = true, Visible = blocks.Count > 0 };
+            var unblock = new CheckBox { Text = L.T("Gỡ ", "Remove ") + blocks.Count + L.T(" rule chặn justAV đã tạo cho chương trình này", " block rule(s) justAV created for this program"), Height = 34, Checked = true, Visible = blocks.Count > 0 };
             if (blocks.Count == 0) unblock.Height = 0;
-            int c = Choose("Cho phép " + name, exe, "Cho phép", new[]
+            int c = Choose(L.T("Cho phép ", "Allow ") + name, exe, L.T("Cho phép", "Allow"), new[]
             {
-                "Cho phép máy khác kết nối vào chương trình này\nDùng cho game chơi qua mạng LAN, chia sẻ tệp, điều khiển từ xa…",
-                "Chỉ gỡ chặn (không thêm rule mới)"
+                L.T("Cho phép máy khác kết nối vào chương trình này\nDùng cho game chơi qua mạng LAN, chia sẻ tệp, điều khiển từ xa…", "Allow other devices to connect to this program\nFor LAN games, file sharing, remote control…"),
+                L.T("Chỉ gỡ chặn (không thêm rule mới)", "Only unblock (add no new rule)")
             }, unblock);
             if (c < 0) return;
-            if (c == 1 && (blocks.Count == 0 || !unblock.Checked)) { MessageBox.Show(this, "justAV chưa chặn chương trình này, không có gì để gỡ.", "justAV – Tường lửa"); return; }
-            FwDo("Đã cho phép " + name, () =>
+            if (c == 1 && (blocks.Count == 0 || !unblock.Checked)) { MessageBox.Show(this, L.T("justAV chưa chặn chương trình này, không có gì để gỡ.", "justAV has not blocked this program; nothing to remove."), L.T("justAV – Tường lửa", "justAV – Firewall")); return; }
+            FwDo(L.T("Đã cho phép ", "Allowed ") + name, () =>
             {
                 if (blocks.Count > 0 && unblock.Checked) FirewallAdmin.Delete(blocks);
-                if (c == 0) FirewallAdmin.Add("justAV – Cho phép " + name + " (kết nối vào)", true, true, exe, "", "");
+                if (c == 0) FirewallAdmin.Add(L.T("justAV – Cho phép ", "justAV – Allow ") + name + L.T(" (kết nối vào)", " (incoming)"), true, true, exe, "", "");
             });
         }
 
@@ -457,24 +465,24 @@ namespace JustAV
         {
             var port = new TextBox { Width = 160, Margin = new Padding(0, 5, 12, 0) };
             var proto = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Margin = new Padding(0, 4, 0, 0) };
-            proto.Items.AddRange(new object[] { "TCP", "UDP", "Cả TCP và UDP" }); proto.SelectedIndex = 0;
-            var line = Row(new Label { Text = "Số cổng:", AutoSize = true, Margin = new Padding(0, 9, 6, 0) }, port,
-                new Label { Text = "Loại:", AutoSize = true, Margin = new Padding(0, 9, 6, 0) }, proto);
+            proto.Items.AddRange(new object[] { "TCP", "UDP", L.T("Cả TCP và UDP", "Both TCP and UDP") }); proto.SelectedIndex = 0;
+            var line = Row(new Label { Text = L.T("Số cổng:", "Port:"), AutoSize = true, Margin = new Padding(0, 9, 6, 0) }, port,
+                new Label { Text = L.T("Loại:", "Type:"), AutoSize = true, Margin = new Padding(0, 9, 6, 0) }, proto);
             while (true)
             {
-                int c = Choose("Mở hoặc chặn cổng", "Nhập số cổng (ví dụ 8080, nhiều cổng: 80,443, dải cổng: 5000-5010). Nếu không chắc, hãy hỏi người cài đặt phần mềm cần mở cổng.", "Áp dụng", new[]
+                int c = Choose(L.T("Mở hoặc chặn cổng", "Open or block a port"), L.T("Nhập số cổng (ví dụ 8080, nhiều cổng: 80,443, dải cổng: 5000-5010). Nếu không chắc, hãy hỏi người cài đặt phần mềm cần mở cổng.", "Enter a port (e.g. 8080, several: 80,443, a range: 5000-5010). If unsure, ask whoever set up the software that needs the port."), L.T("Áp dụng", "Apply"), new[]
                 {
-                    "Mở cổng – cho phép máy khác kết nối vào cổng này",
-                    "Chặn kết nối vào cổng này",
-                    "Chặn máy này kết nối ra cổng này"
+                    L.T("Mở cổng – cho phép máy khác kết nối vào cổng này", "Open port – allow other devices to connect to this port"),
+                    L.T("Chặn kết nối vào cổng này", "Block incoming connections to this port"),
+                    L.T("Chặn máy này kết nối ra cổng này", "Block this PC from connecting out to this port")
                 }, line);
                 if (c < 0) return;
                 string p = port.Text.Replace(" ", "");
-                if (!ValidPorts(p)) { MessageBox.Show(this, "Số cổng không hợp lệ. Cổng là số từ 1 đến 65535.", "justAV – Tường lửa", MessageBoxButtons.OK, MessageBoxIcon.Warning); continue; }
+                if (!ValidPorts(p)) { MessageBox.Show(this, L.T("Số cổng không hợp lệ. Cổng là số từ 1 đến 65535.", "Invalid port. A port is a number from 1 to 65535."), L.T("justAV – Tường lửa", "justAV – Firewall"), MessageBoxButtons.OK, MessageBoxIcon.Warning); continue; }
                 var protos = proto.SelectedIndex == 2 ? new[] { "TCP", "UDP" } : new[] { (string)proto.SelectedItem };
-                string verb = c == 0 ? "Mở cổng" : c == 1 ? "Chặn cổng" : "Chặn ra cổng";
+                string verb = c == 0 ? L.T("Mở cổng", "Open port") : c == 1 ? L.T("Chặn cổng", "Block port") : L.T("Chặn ra cổng", "Block outgoing port");
                 var rules = protos.Select(pr => new[] { "justAV – " + verb + " " + pr + " " + p, c == 2 ? "0" : "1", c == 0 ? "1" : "0", "", pr, p }).ToList();
-                FwDo("Đã " + verb.ToLowerInvariant() + " " + string.Join("/", protos) + " " + p, () => FirewallAdmin.AddMany(rules));
+                FwDo(L.T("Đã ", "Done: ") + verb.ToLowerInvariant() + " " + string.Join("/", protos) + " " + p, () => FirewallAdmin.AddMany(rules));
                 return;
             }
         }
@@ -495,8 +503,8 @@ namespace JustAV
 
         Panel LogPage()
         {
-            log = Table(false, new[] { "Thời gian", "Sự kiện", "Chi tiết" }, new[] { 20, 22, 58 });
-            return Stack(true, Title("Nhật ký"), log);
+            log = Table(false, new[] { L.T("Thời gian", "Time"), L.T("Sự kiện", "Event"), L.T("Chi tiết", "Details") }, new[] { 20, 22, 58 });
+            return Stack(true, Title(L.T("Nhật ký", "Log")), log);
         }
 
         public void ShowPage(int n)
@@ -528,31 +536,31 @@ namespace JustAV
             banner.BackColor = danger ? Theme.DangerBg : on && !thin ? Theme.GoodBg : Theme.WarnBg;
             if (realtime.Checked != on) realtime.Checked = on;
             var until = core.PausedUntil;
-            statusTitle.Text = danger ? "Có mã độc chưa xử lý" : !on ? (until != null ? "Bảo vệ đang tạm tắt đến " + until.Value.ToString("HH:mm") : "Bảo vệ thời gian thực đang tắt") : thin ? "Đang giám sát, nhưng thiếu dữ liệu nhận diện" : "Đang giám sát";
-            statusText.Text = danger ? "Mở mục Quét để xem và cách ly các tệp này."
-                : !on ? "Tệp mới, USB và chương trình mới chạy KHÔNG được kiểm tra. Đánh dấu ô “Bảo vệ thời gian thực” bên dưới để bật lại ngay."
-                : thin ? "Máy không có antivirus khác và kho mẫu gần như trống, nên hầu hết mã độc sẽ lọt qua. Nhấn “Khóa cập nhật…” để bật cập nhật liên tục."
-                : "Theo dõi Tải xuống, Desktop, Tài liệu, Temp, Startup, USB và các chương trình mới chạy.";
-            dbState.Text = "Kho mẫu: " + n.ToString("N0") + " mã độc đã biết   •   " + core.Updater.Status;
-            stats.Text = "Đã kiểm tra: " + (core.Monitor == null ? 0 : core.Monitor.Scanned).ToString("N0") + " tệp   •   Antivirus khác: "
-                + (otherAv ? "đang bật" : "không có") + (core.Key == "" ? "   •   Chưa có khóa cập nhật" : "")
-                + (core.VtKey == "" ? "" : "   •   VirusTotal: " + (core.Cloud.Status == "" ? "đang bật" : core.Cloud.Status));
+            statusTitle.Text = danger ? L.T("Có mã độc chưa xử lý", "Unhandled malware found") : !on ? (until != null ? L.T("Bảo vệ đang tạm tắt đến ", "Protection paused until ") + until.Value.ToString("HH:mm") : L.T("Bảo vệ thời gian thực đang tắt", "Real-time protection is off")) : thin ? L.T("Đang giám sát, nhưng thiếu dữ liệu nhận diện", "Monitoring, but detection data is missing") : L.T("Đang giám sát", "Monitoring");
+            statusText.Text = danger ? L.T("Mở mục Quét để xem và cách ly các tệp này.", "Open Scan to review and quarantine these files.")
+                : !on ? L.T("Tệp mới, USB và chương trình mới chạy KHÔNG được kiểm tra. Đánh dấu ô “Bảo vệ thời gian thực” bên dưới để bật lại ngay.", "New files, USB drives and newly started programs are NOT checked. Tick “Real-time protection” below to turn it back on.")
+                : thin ? L.T("Máy không có antivirus khác và kho mẫu gần như trống, nên hầu hết mã độc sẽ lọt qua. Nhấn “Khóa cập nhật…” để bật cập nhật liên tục.", "There is no other antivirus and the sample database is almost empty, so most malware will get through. Click “Update key…” to enable continuous updates.")
+                : L.T("Theo dõi Tải xuống, Desktop, Tài liệu, Temp, Startup, USB và các chương trình mới chạy.", "Watching Downloads, Desktop, Documents, Temp, Startup, USB drives and newly started programs.");
+            dbState.Text = L.T("Kho mẫu: ", "Database: ") + n.ToString("N0") + L.T(" mã độc đã biết   •   ", " known malware   •   ") + core.Updater.Status;
+            stats.Text = L.T("Đã kiểm tra: ", "Checked: ") + (core.Monitor == null ? 0 : core.Monitor.Scanned).ToString("N0") + L.T(" tệp   •   Antivirus khác: ", " files   •   Other antivirus: ")
+                + (otherAv ? L.T("đang bật", "on") : L.T("không có", "none")) + (core.Key == "" ? L.T("   •   Chưa có khóa cập nhật", "   •   No update key") : "")
+                + (core.VtKey == "" ? "" : "   •   VirusTotal: " + (core.Cloud.Status == "" ? L.T("đang bật", "on") : core.Cloud.Status));
             RefreshFirewall();
             var pend = core.AppUpdate.Pending;
-            appState.Text = "Phiên bản " + Program.Version + "   •   " + core.AppUpdate.Status;
+            appState.Text = L.T("Phiên bản ", "Version ") + Program.Version + "   •   " + core.AppUpdate.Status;
             appState.ForeColor = pend != null ? Theme.Link : Theme.Muted;
             var j = job;
-            if (j != null) { Drain(j); scanStatus.Text = "Đã quét " + j.Scanned.ToString("N0") + " tệp…\n" + j.Current; }
+            if (j != null) { Drain(j); scanStatus.Text = L.T("Đã quét ", "Scanned ") + j.Scanned.ToString("N0") + L.T(" tệp…\n", " files…\n") + j.Current; }
         }
 
         void AskKey()
         {
-            using (var d = new Form { Text = "Khóa cập nhật MalwareBazaar", ClientSize = new Size(520, 210), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+            using (var d = new Form { Text = L.T("Khóa cập nhật MalwareBazaar", "MalwareBazaar update key"), ClientSize = new Size(520, 210), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
                 MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, Font = Font, BackColor = Theme.Surface, AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi })
             {
                 var t = new TextBox { Dock = DockStyle.Top, UseSystemPasswordChar = true, Text = core.Key };
-                var body = Stack(false, Note("Đăng ký khóa miễn phí tại trang của abuse.ch rồi dán vào đây. Ứng dụng sẽ tải danh sách mẫu mới mỗi giờ. Khóa được mã hóa theo tài khoản Windows của bạn.", 66), t, Gap(14),
-                    Row(Btn("Lưu và cập nhật", true, () => { d.DialogResult = DialogResult.OK; }), Btn("Mở trang đăng ký", false, () => Process.Start("https://auth.abuse.ch/"))));
+                var body = Stack(false, Note(L.T("Đăng ký khóa miễn phí tại trang của abuse.ch rồi dán vào đây. Ứng dụng sẽ tải danh sách mẫu mới mỗi giờ. Khóa được mã hóa theo tài khoản Windows của bạn.", "Register a free key on the abuse.ch site and paste it here. The app downloads new sample lists every hour. The key is encrypted for your Windows account."), 66), t, Gap(14),
+                    Row(Btn(L.T("Lưu và cập nhật", "Save and update"), true, () => { d.DialogResult = DialogResult.OK; }), Btn(L.T("Mở trang đăng ký", "Open sign-up page"), false, () => Process.Start("https://auth.abuse.ch/"))));
                 body.Dock = DockStyle.Fill; d.Padding = new Padding(20, 16, 20, 10);
                 d.Controls.Add(body);
                 Theme.Apply(d);
@@ -564,12 +572,12 @@ namespace JustAV
 
         void AskVtKey()
         {
-            using (var d = new Form { Text = "Khóa VirusTotal", ClientSize = new Size(520, 230), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+            using (var d = new Form { Text = L.T("Khóa VirusTotal", "VirusTotal key"), ClientSize = new Size(520, 230), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
                 MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, Font = Font, BackColor = Theme.Surface, AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi })
             {
                 var t = new TextBox { Dock = DockStyle.Top, UseSystemPasswordChar = true, Text = core.VtKey };
-                var body = Stack(false, Note("Dán khóa API VirusTotal (miễn phí) vào đây. justAV sẽ đối chiếu MÃ HASH của những tệp lạ chưa ký với khoảng 70 chương trình diệt virus trên VirusTotal — bắt được cả mã độc trong crack mà kho nội bộ chưa có. Chỉ mã hash được gửi đi, không gửi nội dung tệp. Khóa được mã hóa theo tài khoản Windows của bạn.", 96), t, Gap(14),
-                    Row(Btn("Lưu", true, () => { d.DialogResult = DialogResult.OK; }), Btn("Lấy khóa miễn phí", false, () => Process.Start("https://www.virustotal.com/gui/my-apikey"))));
+                var body = Stack(false, Note(L.T("Dán khóa API VirusTotal (miễn phí) vào đây. justAV sẽ đối chiếu MÃ HASH của những tệp lạ chưa ký với khoảng 70 chương trình diệt virus trên VirusTotal — bắt được cả mã độc trong crack mà kho nội bộ chưa có. Chỉ mã hash được gửi đi, không gửi nội dung tệp. Khóa được mã hóa theo tài khoản Windows của bạn.", "Paste your (free) VirusTotal API key here. justAV checks the HASH of unknown unsigned files against about 70 antivirus engines on VirusTotal — catching malware in cracks that the local database does not know yet. Only the hash is sent, never the file content. The key is encrypted for your Windows account."), 96), t, Gap(14),
+                    Row(Btn(L.T("Lưu", "Save"), true, () => { d.DialogResult = DialogResult.OK; }), Btn(L.T("Lấy khóa miễn phí", "Get a free key"), false, () => Process.Start("https://www.virustotal.com/gui/my-apikey"))));
                 body.Dock = DockStyle.Fill; d.Padding = new Padding(20, 16, 20, 10);
                 d.Controls.Add(body);
                 Theme.Apply(d);
@@ -585,18 +593,18 @@ namespace JustAV
             {
                 AppRelease r = null; string err = null;
                 try { r = core.AppUpdate.Check(); }
-                catch (Exception ex) { err = ex.Message; core.AppUpdate.Status = "Không kiểm tra được phiên bản mới: " + ex.Message; }
+                catch (Exception ex) { err = ex.Message; core.AppUpdate.Status = L.T("Không kiểm tra được phiên bản mới: ", "Could not check for a new version: ") + ex.Message; }
                 Ui(() =>
                 {
-                    if (err != null) { MessageBox.Show(this, "Không kiểm tra được phiên bản mới:\n" + err, "justAV", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-                    if (r == null) { MessageBox.Show(this, "Bạn đang dùng bản mới nhất (" + Program.Version + ").", "justAV"); return; }
+                    if (err != null) { MessageBox.Show(this, L.T("Không kiểm tra được phiên bản mới:\n", "Could not check for a new version:\n") + err, "justAV", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+                    if (r == null) { MessageBox.Show(this, L.T("Bạn đang dùng bản mới nhất (", "You are using the latest version (") + Program.Version + ").", "justAV"); return; }
                     string notes = r.Notes.Length > 600 ? r.Notes.Substring(0, 600) + "…" : r.Notes;
-                    if (MessageBox.Show(this, "Có bản justAV " + r.Version + " (đang dùng " + Program.Version + ").\n\n" + notes + "\n\nTải và cài ngay? justAV sẽ tự khởi động lại.",
-                        "justAV – phiên bản mới", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+                    if (MessageBox.Show(this, L.T("Có bản justAV ", "justAV ") + r.Version + L.T(" (đang dùng ", " is available (you have ") + Program.Version + ").\n\n" + notes + L.T("\n\nTải và cài ngay? justAV sẽ tự khởi động lại.", "\n\nDownload and install now? justAV will restart."),
+                        L.T("justAV – phiên bản mới", "justAV – new version"), MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
                     ThreadPool.QueueUserWorkItem(__ =>
                     {
                         try { core.AppUpdate.Install(r); }
-                        catch (Exception ex) { Ui(() => MessageBox.Show(this, "Không cập nhật được:\n" + ex.Message, "justAV", MessageBoxButtons.OK, MessageBoxIcon.Warning)); }
+                        catch (Exception ex) { Ui(() => MessageBox.Show(this, L.T("Không cập nhật được:\n", "Update failed:\n") + ex.Message, "justAV", MessageBoxButtons.OK, MessageBoxIcon.Warning)); }
                     });
                 });
             });
@@ -604,15 +612,15 @@ namespace JustAV
 
         void ImportHashes()
         {
-            using (var d = new OpenFileDialog { Title = "Chọn danh sách SHA-256 hoặc MD5", Filter = "Danh sách hash|*.txt;*.csv;*.md5;*.zip|Tất cả|*.*" })
+            using (var d = new OpenFileDialog { Title = L.T("Chọn danh sách SHA-256 hoặc MD5", "Choose a SHA-256 or MD5 list"), Filter = L.T("Danh sách hash|*.txt;*.csv;*.md5;*.zip|Tất cả|*.*", "Hash lists|*.txt;*.csv;*.md5;*.zip|All files|*.*") })
                 if (d.ShowDialog(this) == DialogResult.OK)
                 {
                     string file = d.FileName;
                     ThreadPool.QueueUserWorkItem(_ =>
                     {
                         string msg;
-                        try { long n = core.Engine.Db.Import(file); core.Log("Cập nhật", "Nhập " + n.ToString("N0") + " mẫu từ " + Path.GetFileName(file)); msg = "Đã thêm " + n.ToString("N0") + " mẫu mới."; }
-                        catch (Exception ex) { msg = "Không nhập được: " + ex.Message; }
+                        try { long n = core.Engine.Db.Import(file); core.Log(L.T("Cập nhật", "Update"), L.T("Nhập ", "Imported ") + n.ToString("N0") + L.T(" mẫu từ ", " samples from ") + Path.GetFileName(file)); msg = L.T("Đã thêm ", "Added ") + n.ToString("N0") + L.T(" mẫu mới.", " new samples."); }
+                        catch (Exception ex) { msg = L.T("Không nhập được: ", "Import failed: ") + ex.Message; }
                         Ui(() => MessageBox.Show(this, msg, "justAV"));
                     });
                 }
@@ -620,12 +628,12 @@ namespace JustAV
 
         void InstallHere()
         {
-            if (MessageBox.Show(this, "Cài justAV cho tài khoản này và tự khởi động cùng Windows?", "justAV", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            if (MessageBox.Show(this, L.T("Cài justAV cho tài khoản này và tự khởi động cùng Windows?", "Install justAV for this account and start it with Windows?"), "justAV", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 Process.Start(Application.ExecutablePath, "/install");
         }
 
         // ---------- Quét ----------
-        public void StartQuick() { StartScan("Quét nhanh", Targets.Quick()); }
+        public void StartQuick() { StartScan(L.T("Quét nhanh", "Quick scan"), Targets.Quick()); }
 
         void StartScan(string name, IEnumerable<string> files)
         {
@@ -634,7 +642,7 @@ namespace JustAV
             foreach (ListViewItem i in found.Items.Cast<ListViewItem>().ToList()) if (!File.Exists(Lp.X(((ScanResult)i.Tag).Path))) i.Remove();
             btnQuick.Enabled = btnFolder.Enabled = btnFull.Enabled = false; btnStop.Enabled = true;
             progress.Style = ProgressBarStyle.Marquee;
-            core.Log("Bắt đầu", name);
+            core.Log(L.T("Bắt đầu", "Start"), name);
             new Thread(() =>
             {
                 string error = null;
@@ -652,11 +660,11 @@ namespace JustAV
             job = null;
             btnQuick.Enabled = btnFolder.Enabled = btnFull.Enabled = true; btnStop.Enabled = false;
             progress.Style = ProgressBarStyle.Continuous;
-            string s = (error != null ? "Quét bị lỗi: " + error + ". " : j.Cancelled ? "Đã dừng. " : "Hoàn tất. ")
-                + "Đã quét " + j.Scanned.ToString("N0") + " tệp, phát hiện " + threats + "."
-                + (j.Errors > 0 ? " Không đọc được " + j.Errors.ToString("N0") + "." : "")
-                + (j.Skipped > 0 ? " Bỏ qua " + j.Skipped.ToString("N0") + " tệp chỉ có trên đám mây." : "")
-                + (j.Partial > 0 ? " " + j.Partial.ToString("N0") + " tệp chỉ quét được một phần." : "");
+            string s = (error != null ? L.T("Quét bị lỗi: ", "Scan error: ") + error + ". " : j.Cancelled ? L.T("Đã dừng. ", "Stopped. ") : L.T("Hoàn tất. ", "Done. "))
+                + L.T("Đã quét ", "Scanned ") + j.Scanned.ToString("N0") + L.T(" tệp, phát hiện ", " files, found ") + threats + "."
+                + (j.Errors > 0 ? L.T(" Không đọc được ", " Could not read ") + j.Errors.ToString("N0") + "." : "")
+                + (j.Skipped > 0 ? L.T(" Bỏ qua ", " Skipped ") + j.Skipped.ToString("N0") + L.T(" tệp chỉ có trên đám mây.", " cloud-only files.") : "")
+                + (j.Partial > 0 ? " " + j.Partial.ToString("N0") + L.T(" tệp chỉ quét được một phần.", " files only partly scanned.") : "");
             threats = 0;
             scanStatus.Text = s;
             core.Log(name, s);
@@ -664,7 +672,7 @@ namespace JustAV
             Core.TrimMemory();
         }
 
-        static string LevelName(Level l) { return l == Level.Malicious ? "Mã độc" : "Nghi ngờ"; }
+        static string LevelName(Level l) { return l == Level.Malicious ? L.T("Mã độc", "Malware") : L.T("Nghi ngờ", "Suspicious"); }
 
         void AddFound(ScanResult r)
         {
@@ -680,17 +688,17 @@ namespace JustAV
             foreach (ListViewItem i in found.CheckedItems.Cast<ListViewItem>().ToList())
             {
                 var r = (ScanResult)i.Tag;
-                try { core.Quarantine.Add(r); core.Log("Đã cách ly", r.Threat + " – " + r.Path); i.Remove(); }
+                try { core.Quarantine.Add(r); core.Log(L.T("Đã cách ly", "Quarantined"), r.Threat + " – " + r.Path); i.Remove(); }
                 catch (Exception ex)
                 {
                     if (!(ex is IOException || ex is UnauthorizedAccessException)) throw;
                     if (!File.Exists(Lp.X(r.Path))) { i.Remove(); continue; }
-                    errors.Add(r.Path + ": " + ex.Message); core.Log("Cách ly thất bại", r.Path + " – " + ex.Message);
+                    errors.Add(r.Path + ": " + ex.Message); core.Log(L.T("Cách ly thất bại", "Quarantine failed"), r.Path + " – " + ex.Message);
                 }
             }
             btnQuar.Enabled = found.CheckedItems.Count > 0;
             RefreshQuarantine();
-            if (errors.Count > 0) MessageBox.Show(this, string.Join("\n\n", errors.Take(5)), "Không cách ly được", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (errors.Count > 0) MessageBox.Show(this, string.Join("\n\n", errors.Take(5)), L.T("Không cách ly được", "Could not quarantine"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         public void RefreshQuarantine()
@@ -703,7 +711,7 @@ namespace JustAV
         void WithQuarantined(string question, Action<QItem> act)
         {
             var items = qlist.SelectedItems.Cast<ListViewItem>().Select(i => (QItem)i.Tag).ToList();
-            if (items.Count == 0) { MessageBox.Show(this, "Hãy chọn tệp trong danh sách trước.", "justAV"); return; }
+            if (items.Count == 0) { MessageBox.Show(this, L.T("Hãy chọn tệp trong danh sách trước.", "Select files in the list first."), "justAV"); return; }
             if (MessageBox.Show(this, string.Format(question, items.Count), "justAV", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             foreach (var q in items)
                 try { act(q); }

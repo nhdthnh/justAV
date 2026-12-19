@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -27,7 +27,7 @@ namespace JustAV
         {
             string path = Path.GetFullPath(r.Path);
             if (Engine.InWindows(path))
-                throw new IOException("Tệp nằm trong thư mục Windows; hãy xử lý bằng Windows Security để tránh hỏng hệ thống.");
+                throw new IOException(L.T("Tệp nằm trong thư mục Windows; hãy xử lý bằng Windows Security để tránh hỏng hệ thống.", "The file is in the Windows folder; handle it with Windows Security to avoid breaking the system."));
             lock (gate)
             {
                 string id = Guid.NewGuid().ToString("N");
@@ -36,7 +36,7 @@ namespace JustAV
                 try
                 {
                     string sha = Copy(path, Body(id), key, true);
-                    if (r.Sha256 != "" && sha != r.Sha256) throw new IOException("Tệp đã thay đổi sau khi quét; hãy quét lại.");
+                    if (r.Sha256 != "" && sha != r.Sha256) throw new IOException(L.T("Tệp đã thay đổi sau khi quét; hãy quét lại.", "The file changed after the scan; scan again."));
                     var item = new QItem { Id = id, OriginalPath = path, Threat = r.Threat, Sha256 = sha, When = DateTime.Now };
                     File.WriteAllLines(Lp.X(Meta(id)), new[] { path, r.Threat, sha, item.When.ToString("o"), Convert.ToBase64String(key) }, Encoding.UTF8);
                     ProcessUtil.KillByPath(path);
@@ -65,11 +65,11 @@ namespace JustAV
         {
             lock (gate)
             {
-                if (File.Exists(Lp.X(q.OriginalPath))) throw new IOException("Đã có tệp khác tại vị trí gốc: " + q.OriginalPath);
+                if (File.Exists(Lp.X(q.OriginalPath))) throw new IOException(L.T("Đã có tệp khác tại vị trí gốc: ", "Another file already exists at the original location: ") + q.OriginalPath);
                 Directory.CreateDirectory(Lp.X(Path.GetDirectoryName(q.OriginalPath)));
                 byte[] key = Convert.FromBase64String(File.ReadAllLines(Lp.X(Meta(q.Id)), Encoding.UTF8)[4]);
                 string sha = Copy(Body(q.Id), q.OriginalPath, key, false);
-                if (sha != q.Sha256) { File.Delete(Lp.X(q.OriginalPath)); throw new IOException("Bản cách ly bị hỏng, không thể khôi phục."); }
+                if (sha != q.Sha256) { File.Delete(Lp.X(q.OriginalPath)); throw new IOException(L.T("Bản cách ly bị hỏng, không thể khôi phục.", "The quarantined copy is damaged and cannot be restored.")); }
                 Delete(q);
             }
         }

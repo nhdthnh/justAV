@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -112,7 +112,7 @@ namespace JustAV
                 long n = 0;
                 using (var z = new ZipArchive(f, ZipArchiveMode.Read))
                 {
-                    if (z.Entries.Sum(e => e.Length) > MaxUnpacked) throw new InvalidDataException("Tệp nén quá lớn.");
+                    if (z.Entries.Sum(e => e.Length) > MaxUnpacked) throw new InvalidDataException(L.T("Tệp nén quá lớn.", "The archive is too large."));
                     foreach (var e in z.Entries) using (var s = e.Open()) n += ImportText(s);
                 }
                 return n;

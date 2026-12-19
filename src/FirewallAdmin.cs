@@ -21,7 +21,7 @@ namespace JustAV
         const int AllProfiles = 0x7FFFFFFF;
 
         /// <summary>Người dùng bấm "Không" ở hộp thoại UAC.</summary>
-        public class CancelledException : Exception { public CancelledException() : base("Bạn đã hủy, chưa thay đổi gì.") { } }
+        public class CancelledException : Exception { public CancelledException() : base(L.T("Bạn đã hủy, chưa thay đổi gì.", "You cancelled; nothing was changed.")) { } }
 
         // ---------- Phía giao diện (không có quyền quản trị) ----------
         public static void SetFirewall(bool on) { Run(new[] { "power", on ? "1" : "0" }); }
@@ -62,10 +62,10 @@ namespace JustAV
                 catch (Win32Exception ex) { if (ex.NativeErrorCode == 1223) throw new CancelledException(); throw; }
                 using (p)
                 {
-                    if (!p.WaitForExit(120000)) throw new IOException("Thay đổi tường lửa không phản hồi.");
+                    if (!p.WaitForExit(120000)) throw new IOException(L.T("Thay đổi tường lửa không phản hồi.", "The firewall change did not respond."));
                     if (p.ExitCode != 0)
                     {
-                        string err = File.Exists(file + ".err") ? File.ReadAllText(file + ".err", Encoding.UTF8) : "mã lỗi " + p.ExitCode;
+                        string err = File.Exists(file + ".err") ? File.ReadAllText(file + ".err", Encoding.UTF8) : L.T("mã lỗi ", "error code ") + p.ExitCode;
                         throw new IOException(err);
                     }
                 }
@@ -103,7 +103,7 @@ namespace JustAV
                         case "delete":
                             foreach (string row in l.Skip(1).Where(x => x != "")) Change(policy, FwRule.FromLine(row), true, false);
                             break;
-                        default: throw new InvalidDataException("Lệnh không hợp lệ.");
+                        default: throw new InvalidDataException(L.T("Lệnh không hợp lệ.", "Invalid command."));
                     }
                 }
                 finally { Marshal.ReleaseComObject(policy); }
@@ -119,13 +119,13 @@ namespace JustAV
         // a: tên, vào(1/0), cho phép(1/0), chương trình, giao thức, cổng
         static void AddRule(object policy, string[] a)
         {
-            if (a.Length < 6) throw new InvalidDataException("Thiếu thông tin rule.");
+            if (a.Length < 6) throw new InvalidDataException(L.T("Thiếu thông tin rule.", "Missing rule information."));
             bool inbound = a[1] == "1";
             dynamic r = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FWRule", true));
             try
             {
                 r.Name = a[0];
-                r.Description = "Tạo bởi justAV " + DateTime.Now.ToString("dd/MM/yyyy HH:mm");
+                r.Description = L.T("Tạo bởi justAV ", "Created by justAV ") + DateTime.Now.ToString("dd/MM/yyyy HH:mm");
                 r.Grouping = Group;
                 if (a[3] != "") r.ApplicationName = a[3];
                 r.Protocol = a[4] == "TCP" ? 6 : a[4] == "UDP" ? 17 : 256;
@@ -144,7 +144,7 @@ namespace JustAV
         /// <summary>Tìm đúng rule theo định danh (tên có thể trùng nhau) rồi bật/tắt hoặc xóa.</summary>
         static void Change(object policy, FwRule target, bool delete, bool enable)
         {
-            if (target == null) throw new InvalidDataException("Rule không hợp lệ.");
+            if (target == null) throw new InvalidDataException(L.T("Rule không hợp lệ.", "Invalid rule."));
             dynamic rules = ((dynamic)policy).Rules;
             try
             {
@@ -155,7 +155,7 @@ namespace JustAV
                     if (f.Name == target.Name) sameName++;
                     if (found == null && f.Key == target.Key) found = r; else Marshal.ReleaseComObject(r);
                 }
-                if (found == null) throw new InvalidDataException("Không tìm thấy rule \"" + target.Name + "\" (có thể đã bị thay đổi). Hãy bấm Làm mới.");
+                if (found == null) throw new InvalidDataException(L.T("Không tìm thấy rule \"", "Rule not found: \"") + target.Name + L.T("\" (có thể đã bị thay đổi). Hãy bấm Làm mới.", "\" (it may have changed). Click Refresh."));
                 try
                 {
                     if (!delete) { found.Enabled = enable; return; }

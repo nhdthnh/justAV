@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -34,7 +34,9 @@ namespace JustAV
         readonly ManualResetEvent stop = new ManualResetEvent(false);
         readonly AutoResetEvent wake = new AutoResetEvent(false);
         int busy;
-        public volatile string Status = "Chưa kiểm tra phiên bản mới";
+        volatile string status;
+        /// <summary>Chưa có trạng thái thì hiện câu mặc định theo ngôn ngữ đang chọn.</summary>
+        public string Status { get { return status ?? L.T("Chưa kiểm tra phiên bản mới", "Not checked for new versions yet"); } set { status = value; } }
         public volatile AppRelease Pending;
         /// <summary>Có bản mới hơn bản đang chạy (gọi từ luồng nền).</summary>
         public event Action<AppRelease> Available;
@@ -66,7 +68,7 @@ namespace JustAV
                         core.Set("appUpdateLast", DateTime.UtcNow.ToString("o"));
                         if (r != null && AutoInstall) Install(r);
                     }
-                    catch (Exception ex) { Status = "Không kiểm tra được phiên bản mới: " + ex.Message; } // luồng nền không được chết
+                    catch (Exception ex) { Status = L.T("Không kiểm tra được phiên bản mới: ", "Could not check for a new version: ") + ex.Message; } // luồng nền không được chết
                     wait = Every;
                 }
                 int w = WaitHandle.WaitAny(new WaitHandle[] { stop, wake }, wait);
@@ -78,21 +80,21 @@ namespace JustAV
         /// <summary>Hỏi GitHub bản mới nhất. Trả về bản phát hành nếu mới hơn bản đang chạy, ngược lại null.</summary>
         public AppRelease Check()
         {
-            Status = "Đang kiểm tra phiên bản mới…";
+            Status = L.T("Đang kiểm tra phiên bản mới…", "Checking for a new version…");
             var r = Parse(GetJson("https://api.github.com/repos/" + Repo + "/releases/latest"));
             if (r.Version <= Normalize(Current))
             {
                 Pending = null;
-                Status = "Đang dùng bản mới nhất (" + Program.Version + "), kiểm tra lúc " + DateTime.Now.ToString("HH:mm dd/MM");
+                Status = L.T("Đang dùng bản mới nhất (", "Using the latest version (") + Program.Version + L.T("), kiểm tra lúc ", "), checked at ") + DateTime.Now.ToString("HH:mm dd/MM");
                 return null;
             }
-            if (r.ExeUrl == null) throw new InvalidDataException("Bản " + r.Tag + " không có tệp " + AssetName + ".");
+            if (r.ExeUrl == null) throw new InvalidDataException(L.T("Bản ", "Release ") + r.Tag + L.T(" không có tệp ", " has no file ") + AssetName + ".");
             bool isNew = Pending == null || Pending.Version != r.Version;
             Pending = r;
-            Status = "Có bản mới " + r.Version + " (đang dùng " + Program.Version + ")";
+            Status = L.T("Có bản mới ", "New version ") + r.Version + L.T(" (đang dùng ", " available (you have ") + Program.Version + ")";
             if (isNew)
             {
-                core.Log("Phiên bản mới", "GitHub có bản " + r.Tag + " – " + r.PageUrl);
+                core.Log(L.T("Phiên bản mới", "New version"), L.T("GitHub có bản ", "GitHub has version ") + r.Tag + " – " + r.PageUrl);
                 var h = Available; if (h != null) h(r);
             }
             return r;
@@ -103,7 +105,7 @@ namespace JustAV
             var o = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.DeserializeObject(json);
             var r = new AppRelease { Tag = Str(o, "tag_name"), Notes = Str(o, "body") ?? "", PageUrl = Str(o, "html_url") };
             Version v;
-            if (r.Tag == null || !Version.TryParse(r.Tag.TrimStart('v', 'V'), out v)) throw new InvalidDataException("Tag phiên bản không hợp lệ: " + r.Tag);
+            if (r.Tag == null || !Version.TryParse(r.Tag.TrimStart('v', 'V'), out v)) throw new InvalidDataException(L.T("Tag phiên bản không hợp lệ: ", "Invalid version tag: ") + r.Tag);
             r.Version = Normalize(v);
             object assets;
             if (o.TryGetValue("assets", out assets) && assets is IEnumerable)
@@ -129,19 +131,19 @@ namespace JustAV
             {
                 Directory.CreateDirectory(UpdateDir);
                 string file = Path.Combine(UpdateDir, "justAV-" + r.Version + ".exe");
-                Status = "Đang tải bản " + r.Version + "…";
+                Status = L.T("Đang tải bản ", "Downloading version ") + r.Version + "…";
                 Download(r.ExeUrl, file);
                 Verify(file, r);
-                core.Log("Cập nhật ứng dụng", "Cài bản " + r.Version + " (thay " + Program.Version + ")");
-                Status = "Đang cài bản " + r.Version + "…";
+                core.Log(L.T("Cập nhật ứng dụng", "App update"), L.T("Cài bản ", "Installing version ") + r.Version + L.T(" (thay ", " (replacing ") + Program.Version + ")");
+                Status = L.T("Đang cài bản ", "Installing version ") + r.Version + "…";
                 Process.Start(new ProcessStartInfo(file, "/install /quiet") { UseShellExecute = false, WorkingDirectory = UpdateDir });
             }
             catch (Exception ex)
             {
                 if (!(ex is WebException || ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException
                     || ex is BadImageFormatException || ex is System.ComponentModel.Win32Exception)) throw;
-                Status = "Không cập nhật được: " + ex.Message;
-                core.Log("Cập nhật ứng dụng", Status);
+                Status = L.T("Không cập nhật được: ", "Update failed: ") + ex.Message;
+                core.Log(L.T("Cập nhật ứng dụng", "App update"), Status);
                 throw;
             }
             finally { busy = 0; }
@@ -153,13 +155,13 @@ namespace JustAV
             {
                 string got;
                 using (var h = SHA256.Create()) using (var f = File.OpenRead(file)) got = BitConverter.ToString(h.ComputeHash(f)).Replace("-", "").ToLowerInvariant();
-                if (got != r.ExeSha256) { File.Delete(file); throw new InvalidDataException("Mã SHA-256 của tệp tải về không khớp với GitHub. Đã hủy cập nhật."); }
+                if (got != r.ExeSha256) { File.Delete(file); throw new InvalidDataException(L.T("Mã SHA-256 của tệp tải về không khớp với GitHub. Đã hủy cập nhật.", "The SHA-256 of the downloaded file does not match GitHub. Update cancelled.")); }
             }
             AssemblyName n;
             try { n = AssemblyName.GetAssemblyName(file); }
-            catch (BadImageFormatException) { File.Delete(file); throw new InvalidDataException("Tệp tải về không phải chương trình justAV."); }
+            catch (BadImageFormatException) { File.Delete(file); throw new InvalidDataException(L.T("Tệp tải về không phải chương trình justAV.", "The downloaded file is not justAV.")); }
             if (n.Name != "justAV" || Normalize(n.Version) != r.Version)
-            { File.Delete(file); throw new InvalidDataException("Tệp tải về là " + n.Name + " " + n.Version + ", không khớp bản " + r.Version + "."); }
+            { File.Delete(file); throw new InvalidDataException(L.T("Tệp tải về là ", "The downloaded file is ") + n.Name + " " + n.Version + L.T(", không khớp bản ", ", which does not match version ") + r.Version + "."); }
         }
 
         static HttpWebRequest Request(string url)
@@ -175,7 +177,7 @@ namespace JustAV
         {
             string h = u.Host.ToLowerInvariant();
             if (u.Scheme != "https" || !(h == "github.com" || h.EndsWith(".github.com") || h.EndsWith(".githubusercontent.com")))
-                throw new InvalidDataException("Máy chủ tải về không phải GitHub: " + u.Host);
+                throw new InvalidDataException(L.T("Máy chủ tải về không phải GitHub: ", "The download server is not GitHub: ") + u.Host);
         }
 
         static string HttpGetString(string url)
@@ -193,8 +195,8 @@ namespace JustAV
             catch (WebException ex)
             {
                 var hr = ex.Response as HttpWebResponse;
-                if (hr != null && hr.StatusCode == HttpStatusCode.NotFound) throw new InvalidDataException("Chưa có bản phát hành nào trên GitHub.");
-                if (hr != null && (int)hr.StatusCode == 403) throw new InvalidDataException("GitHub tạm giới hạn số lượt hỏi, sẽ thử lại sau.");
+                if (hr != null && hr.StatusCode == HttpStatusCode.NotFound) throw new InvalidDataException(L.T("Chưa có bản phát hành nào trên GitHub.", "There are no releases on GitHub yet."));
+                if (hr != null && (int)hr.StatusCode == 403) throw new InvalidDataException(L.T("GitHub tạm giới hạn số lượt hỏi, sẽ thử lại sau.", "GitHub is rate-limiting requests; will retry later."));
                 throw;
             }
         }
@@ -211,7 +213,7 @@ namespace JustAV
                     var b = new byte[65536]; int n; long total = 0;
                     while ((n = i.Read(b, 0, b.Length)) > 0)
                     {
-                        if ((total += n) > MaxExe) throw new InvalidDataException("Tệp tải về quá lớn.");
+                        if ((total += n) > MaxExe) throw new InvalidDataException(L.T("Tệp tải về quá lớn.", "The download is too large."));
                         o.Write(b, 0, n);
                     }
                 }

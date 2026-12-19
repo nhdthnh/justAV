@@ -141,7 +141,7 @@ namespace JustAV
                     res.Sha256 = Hex(d.Sha);
                     res.Partial = d.Length > MaxBuffer;
                     lock (hashLock) if (allowed.Contains(res.Sha256)) return res;
-                    if (Known(d)) return Bad(res, "Hash.MaDocDaBiet", "Trùng mã nhận dạng của mẫu mã độc đã biết");
+                    if (Known(d)) return Bad(res, "Hash.MaDocDaBiet", L.T("Trùng mã nhận dạng của mẫu mã độc đã biết", "Matches the fingerprint of known malware"));
                     long budget = MaxZipTotal;
                     f.Position = 0;
                     Inspect(path, d.Head, res, 0, ref budget, f);
@@ -151,7 +151,7 @@ namespace JustAV
             catch (Exception ex)
             {
                 if (ex.HResult == ErrVirusInfected || ex.HResult == ErrVirusDeleted)
-                    return Bad(res, "Defender.DaChan", "Microsoft Defender đã chặn truy cập tệp này");
+                    return Bad(res, "Defender.DaChan", L.T("Microsoft Defender đã chặn truy cập tệp này", "Microsoft Defender blocked access to this file"));
                 if (!(ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException
                       || ex is NotSupportedException || ex is ArgumentException)) throw;
                 res.Level = Level.Error;
@@ -217,13 +217,13 @@ namespace JustAV
         void Inspect(string name, byte[] data, ScanResult res, int depth, ref long budget, Stream whole)
         {
             if (data.Length == 0) return;
-            string where = depth == 0 ? "" : " (trong tệp nén: " + name + ")";
-            if (Has(data, marker)) { Bad(res, "JustAV.TepThuNghiem", "Tệp thử nghiệm vô hại" + where); return; }
+            string where = depth == 0 ? "" : L.T(" (trong tệp nén: ", " (inside archive: ") + name + ")";
+            if (Has(data, marker)) { Bad(res, "JustAV.TepThuNghiem", L.T("Tệp thử nghiệm vô hại", "Harmless test file") + where); return; }
             if (amsi != IntPtr.Zero)
             {
                 int verdict;
                 if (AmsiScanBuffer(amsi, data, (uint)data.Length, name, IntPtr.Zero, out verdict) == 0 && verdict >= 32768)
-                { Bad(res, "Defender.PhatHien", "Bộ máy Microsoft Defender (AMSI) xác định là mã độc" + where); return; }
+                { Bad(res, "Defender.PhatHien", L.T("Bộ máy Microsoft Defender (AMSI) xác định là mã độc", "Microsoft Defender engine (AMSI) identifies it as malware") + where); return; }
             }
             Heuristics(name, data, res, depth, where);
             if (data.Length > 4 && data[0] == 'P' && data[1] == 'K' && data[2] == 3 && data[3] == 4)
@@ -247,7 +247,7 @@ namespace JustAV
                         catch (InvalidDataException) { res.Partial = true; continue; } // có mật khẩu / hỏng
                         if (d.Length > MaxEntry) res.Partial = true;
                         budget -= d.Length;
-                        if (Known(d)) { Bad(res, "Hash.MaDocDaBiet", "Trùng mã nhận dạng của mẫu đã biết (trong tệp nén: " + e.FullName + ")"); return; }
+                        if (Known(d)) { Bad(res, "Hash.MaDocDaBiet", L.T("Trùng mã nhận dạng của mẫu đã biết (trong tệp nén: ", "Matches a known sample (inside archive: ") + e.FullName + ")"); return; }
                         Inspect(e.FullName, d.Head, res, depth + 1, ref budget, new MemoryStream(d.Head));
                         if (res.Level == Level.Malicious) return;
                     }
@@ -264,10 +264,10 @@ namespace JustAV
             string ext = Ext(name), file = name.Substring(name.LastIndexOfAny(new[] { '\\', '/' }) + 1);
             bool pe = IsPe(data), runnable = ExecExt.Contains(ext) || ScriptExt.Contains(ext);
 
-            if (file.IndexOf('‮') >= 0) { score += 70; why.Add("Tên tệp dùng ký tự đảo chiều để giả đuôi"); }
+            if (file.IndexOf('‮') >= 0) { score += 70; why.Add(L.T("Tên tệp dùng ký tự đảo chiều để giả đuôi", "File name uses a right-to-left character to fake its extension")); }
             if (runnable && LureExt.Contains(Ext(System.Text.RegularExpressions.Regex.Replace(file, @"\.[^.]*$", "").TrimEnd())))
-            { score += 60; why.Add("Đuôi kép ngụy trang tài liệu"); }
-            if (pe && LureExt.Contains(ext)) { score += 60; why.Add("Tệp thực thi đội lốt " + ext); }
+            { score += 60; why.Add(L.T("Đuôi kép ngụy trang tài liệu", "Double extension disguised as a document")); }
+            if (pe && LureExt.Contains(ext)) { score += 60; why.Add(L.T("Tệp thực thi đội lốt ", "Executable disguised as ") + ext); }
 
             if (ScriptExt.Contains(ext) && data.Length <= 4 * 1024 * 1024)
             {
@@ -281,7 +281,7 @@ namespace JustAV
             {
                 foreach (var rule in rules.Where(x => x.Kind == "PE"))
                     if (rule.Bytes.All(x => Has(data, x))) { score += rule.Score; why.Add(rule.Name); }
-                if (Entropy(data) > 7.6) { score += 20; why.Add("Nội dung bị nén/mã hóa, không có chữ ký số"); }
+                if (Entropy(data) > 7.6) { score += 20; why.Add(L.T("Nội dung bị nén/mã hóa, không có chữ ký số", "Packed/encrypted content without a digital signature")); }
             }
             if (score >= SuspiciousScore && res.Level == Level.Clean)
             {

@@ -33,7 +33,7 @@ namespace JustAV
         public static void Create(string link, string target)
         {
             object o = new ShellLink();
-            try { var l = (IShellLinkW)o; l.SetPath(target); l.SetIconLocation(target, 0); l.SetDescription("justAV – diệt mã độc"); ((IPersistFile)o).Save(link, true); }
+            try { var l = (IShellLinkW)o; l.SetPath(target); l.SetIconLocation(target, 0); l.SetDescription(L.T("justAV – diệt mã độc", "justAV – malware protection")); ((IPersistFile)o).Save(link, true); }
             finally { Marshal.FinalReleaseComObject(o); }
         }
     }

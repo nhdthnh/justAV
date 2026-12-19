@@ -59,7 +59,7 @@ namespace JustAV
             string was = Get("version", "");
             if (was != Program.Version)
             {
-                if (was != "") { UpdatedFrom = was; Log("Cập nhật ứng dụng", "Đã cập nhật từ " + was + " lên " + Program.Version); }
+                if (was != "") { UpdatedFrom = was; Log(L.T("Cập nhật ứng dụng", "App update"), L.T("Đã cập nhật từ ", "Updated from ") + was + L.T(" lên ", " to ") + Program.Version); }
                 Set("version", Program.Version);
             }
             AppUpdate.Cleanup();
@@ -119,13 +119,13 @@ namespace JustAV
                 if (on)
                 {
                     var m = new Monitor(Engine, Quarantine) { QuarantineSuspicious = Flag("quarantineSuspicious") };
-                    m.Info += s => Log("Thông tin", s);
+                    m.Info += s => Log(L.T("Thông tin", "Info"), s);
                     m.Detected += OnDetected;
                     m.Start();
                     Monitor = m;
                 }
             }
-            Log("Bảo vệ", on ? "Bật bảo vệ thời gian thực" : "Tắt bảo vệ thời gian thực");
+            Log(L.T("Bảo vệ", "Protection"), on ? L.T("Bật bảo vệ thời gian thực", "Real-time protection on") : L.T("Tắt bảo vệ thời gian thực", "Real-time protection off"));
             var h = ProtectionChanged; if (h != null) h();
         }
 
@@ -139,9 +139,9 @@ namespace JustAV
                 lock (protLock)
                 {
                     PausedUntil = DateTime.Now.AddMinutes(minutes);
-                    resumeTimer = new Timer(_ => { Log("Bảo vệ", "Hết thời gian tạm tắt"); Resume(); }, null, minutes * 60000L, Timeout.Infinite);
+                    resumeTimer = new Timer(_ => { Log(L.T("Bảo vệ", "Protection"), L.T("Hết thời gian tạm tắt", "Pause time is over")); Resume(); }, null, minutes * 60000L, Timeout.Infinite);
                 }
-            Log("Bảo vệ", minutes > 0 ? "Tạm tắt bảo vệ " + minutes + " phút" : untilResumed ? "Tắt bảo vệ đến khi bật lại" : "Tạm tắt bảo vệ đến khi khởi động lại");
+            Log(L.T("Bảo vệ", "Protection"), minutes > 0 ? L.T("Tạm tắt bảo vệ ", "Protection paused for ") + minutes + L.T(" phút", " minutes") : untilResumed ? L.T("Tắt bảo vệ đến khi bật lại", "Protection off until turned back on") : L.T("Tạm tắt bảo vệ đến khi khởi động lại", "Protection paused until restart"));
             var h = ProtectionChanged; if (h != null) h();
         }
 
@@ -149,7 +149,7 @@ namespace JustAV
 
         void OnDetected(Finding f)
         {
-            Log(f.Item != null ? "Đã cách ly" : f.Result.Level == Level.Malicious ? "Mã độc chưa cách ly" : "Nghi ngờ",
+            Log(f.Item != null ? L.T("Đã cách ly", "Quarantined") : f.Result.Level == Level.Malicious ? L.T("Mã độc chưa cách ly", "Malware not quarantined") : L.T("Nghi ngờ", "Suspicious"),
                 f.Result.Threat + " – " + f.Result.Path + " – " + f.Result.Detail + (f.Error == null ? "" : " – " + f.Error));
             var h = Detected; if (h != null) h(f);
         }
@@ -160,7 +160,7 @@ namespace JustAV
             var r = new ScanResult
             {
                 Path = path, Sha256 = sha, Level = Level.Malicious, Threat = "VirusTotal." + mal,
-                Detail = mal + " chương trình diệt virus trên VirusTotal xác định tệp này là mã độc"
+                Detail = mal + L.T(" chương trình diệt virus trên VirusTotal xác định tệp này là mã độc", " antivirus engines on VirusTotal flag this file as malware")
             };
             QItem item = null; string error = null;
             try { item = Quarantine.Add(r); }
@@ -225,7 +225,9 @@ namespace JustAV
         readonly AutoResetEvent wake = new AutoResetEvent(false);
         readonly Dictionary<string, DateTime> nextTry = new Dictionary<string, DateTime>();
         bool force;
-        public volatile string Status = "Chưa cập nhật";
+        volatile string status;
+        /// <summary>Chưa có trạng thái thì hiện câu mặc định theo ngôn ngữ đang chọn.</summary>
+        public string Status { get { return status ?? L.T("Chưa cập nhật", "Not updated yet"); } set { status = value; } }
         /// <summary>Thay được trong kiểm thử: (url, tệp đích).</summary>
         public Action<string, string> Fetch = Download;
 
@@ -261,7 +263,7 @@ namespace JustAV
             {
                 bool f = force; force = false;
                 try { RunOnce(f); }
-                catch (Exception ex) { Status = "Lỗi cập nhật: " + ex.Message; core.Log("Cập nhật", Status); } // luồng nền không được chết
+                catch (Exception ex) { Status = L.T("Lỗi cập nhật: ", "Update error: ") + ex.Message; core.Log(L.T("Cập nhật", "Update"), Status); } // luồng nền không được chết
                 if (WaitHandle.WaitAny(new WaitHandle[] { stop, wake }, 5 * 60 * 1000) == 0) return;
             }
         }
@@ -278,24 +280,24 @@ namespace JustAV
                 if (!all && DateTime.UtcNow < last.AddHours(s.Hours) && last <= DateTime.UtcNow) continue;
                 if (!all && nextTry.TryGetValue(s.Url, out retry) && DateTime.UtcNow < retry) continue;
                 string tmp = Path.Combine(core.DataDir, "download.tmp");
-                Status = "Đang cập nhật từ " + s.Name + "…";
+                Status = L.T("Đang cập nhật từ ", "Updating from ") + s.Name + "…";
                 did = true;
                 try
                 {
                     Fetch(s.Url.Replace("{KEY}", Uri.EscapeDataString(key)), tmp);
                     long n = core.Engine.Db.Import(tmp);
                     core.Set("last:" + Id(s), DateTime.UtcNow.ToString("o"));
-                    Status = "Cập nhật lúc " + DateTime.Now.ToString("HH:mm dd/MM");
-                    core.Log("Cập nhật", s.Name + ": thêm " + n.ToString("N0") + " mẫu mới");
+                    Status = L.T("Cập nhật lúc ", "Updated at ") + DateTime.Now.ToString("HH:mm dd/MM");
+                    core.Log(L.T("Cập nhật", "Update"), s.Name + L.T(": thêm ", ": added ") + n.ToString("N0") + L.T(" mẫu mới", " new samples"));
                 }
                 catch (Exception ex)
                 {
                     if (!(ex is WebException || ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException)) throw;
                     var we = ex as WebException; var hr = we == null ? null : we.Response as HttpWebResponse;
-                    string why = hr != null && (int)hr.StatusCode == 401 ? "khóa cập nhật không hợp lệ" : ex.Message;
+                    string why = hr != null && (int)hr.StatusCode == 401 ? L.T("khóa cập nhật không hợp lệ", "invalid update key") : ex.Message;
                     nextTry[s.Url] = DateTime.UtcNow.AddMinutes(30);
-                    Status = "Không cập nhật được từ " + s.Name + ": " + why;
-                    core.Log("Cập nhật", Status); // không bao giờ ghi URL vì có chứa khóa
+                    Status = L.T("Không cập nhật được từ ", "Could not update from ") + s.Name + ": " + why;
+                    core.Log(L.T("Cập nhật", "Update"), Status); // không bao giờ ghi URL vì có chứa khóa
                 }
                 finally { File.Delete(tmp); }
             }
@@ -316,14 +318,14 @@ namespace JustAV
             q.AutomaticDecompression = DecompressionMethods.GZip;
             using (var r = q.GetResponse())
             {
-                if (r.ResponseUri.Scheme != "https") throw new InvalidDataException("Máy chủ chuyển hướng sang kết nối không an toàn.");
+                if (r.ResponseUri.Scheme != "https") throw new InvalidDataException(L.T("Máy chủ chuyển hướng sang kết nối không an toàn.", "The server redirected to an insecure connection."));
                 using (var i = r.GetResponseStream())
                 using (var o = new FileStream(to, FileMode.Create, FileAccess.Write))
                 {
                     var b = new byte[65536]; int n; long total = 0;
                     while ((n = i.Read(b, 0, b.Length)) > 0)
                     {
-                        if ((total += n) > MaxDownload) throw new InvalidDataException("Dữ liệu tải về quá lớn.");
+                        if ((total += n) > MaxDownload) throw new InvalidDataException(L.T("Dữ liệu tải về quá lớn.", "The download is too large."));
                         o.Write(b, 0, n);
                     }
                 }

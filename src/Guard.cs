@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
@@ -12,20 +12,20 @@ namespace JustAV
     {
         public struct PauseChoice { public int Minutes; public bool UntilResumed; }
 
-        static readonly string[] PauseOptions =
+        static string[] PauseOptions { get { return new[]
         {
-            "15 phút",
-            "1 giờ",
-            "Đến khi khởi động lại máy\nLần mở justAV sau (khởi động lại máy) bảo vệ tự bật lại.",
-            "Đến khi tôi bật lại\nBảo vệ tắt cả sau khi khởi động lại máy. Không khuyên dùng."
-        };
+            L.T("15 phút", "15 minutes"),
+            L.T("1 giờ", "1 hour"),
+            L.T("Đến khi khởi động lại máy\nLần mở justAV sau (khởi động lại máy) bảo vệ tự bật lại.", "Until the PC restarts\nProtection turns back on the next time justAV starts (after a restart)."),
+            L.T("Đến khi tôi bật lại\nBảo vệ tắt cả sau khi khởi động lại máy. Không khuyên dùng.", "Until I turn it back on\nProtection stays off even after a restart. Not recommended.")
+        }; } }
 
         /// <summary>Hỏi tắt bảo vệ bao lâu. null nếu người dùng hủy.</summary>
         public static PauseChoice? AskPause(IWin32Window owner)
         {
-            int c = Ask(owner, "justAV – Tạm tắt bảo vệ", "Tạm tắt bảo vệ thời gian thực?",
-                "Trong lúc tắt, tệp tải về, USB và chương trình mới chạy sẽ KHÔNG được kiểm tra. Mã độc có thể lọt vào máy mà không có cảnh báo. Chỉ tắt khi thật cần (ví dụ cài phần mềm bị báo nhầm), và đừng mở tệp lạ trong lúc này.",
-                "Tạm tắt", PauseOptions);
+            int c = Ask(owner, L.T("justAV – Tạm tắt bảo vệ", "justAV – Pause protection"), L.T("Tạm tắt bảo vệ thời gian thực?", "Pause real-time protection?"),
+                L.T("Trong lúc tắt, tệp tải về, USB và chương trình mới chạy sẽ KHÔNG được kiểm tra. Mã độc có thể lọt vào máy mà không có cảnh báo. Chỉ tắt khi thật cần (ví dụ cài phần mềm bị báo nhầm), và đừng mở tệp lạ trong lúc này.", "While paused, downloads, USB drives and newly started programs will NOT be checked. Malware can get onto this PC without any warning. Only pause when really needed (for example to install software that is falsely flagged), and do not open unknown files meanwhile."),
+                L.T("Tạm tắt", "Pause"), PauseOptions);
             if (c < 0) return null;
             return new PauseChoice { Minutes = c == 0 ? 15 : c == 1 ? 60 : 0, UntilResumed = c == 3 };
         }
@@ -41,11 +41,11 @@ namespace JustAV
         /// <summary>Hỏi trước khi thoát hẳn justAV.</summary>
         public static bool ConfirmExit(IWin32Window owner, bool scanning)
         {
-            return Ask(owner, "justAV – Thoát", "Thoát justAV và ngừng bảo vệ?",
-                "Khi thoát, máy KHÔNG còn được bảo vệ thời gian thực: tệp mới, USB và chương trình mới chạy sẽ không được kiểm tra, cảnh báo tường lửa và cập nhật dữ liệu mã độc cũng dừng."
-                + (scanning ? "\n\nLần quét đang chạy sẽ bị hủy." : "")
-                + "\n\njustAV chỉ chạy lại khi bạn mở nó hoặc khởi động lại máy. Nếu chỉ muốn tắt bảo vệ một lúc, hãy dùng \"Tạm tắt bảo vệ…\" để justAV tự bật lại.",
-                "Thoát", null) == 0;
+            return Ask(owner, L.T("justAV – Thoát", "justAV – Exit"), L.T("Thoát justAV và ngừng bảo vệ?", "Exit justAV and stop protection?"),
+                L.T("Khi thoát, máy KHÔNG còn được bảo vệ thời gian thực: tệp mới, USB và chương trình mới chạy sẽ không được kiểm tra, cảnh báo tường lửa và cập nhật dữ liệu mã độc cũng dừng.", "After exiting, this PC is NO longer protected in real time: new files, USB drives and newly started programs will not be checked, and firewall alerts and malware database updates stop too.")
+                + (scanning ? L.T("\n\nLần quét đang chạy sẽ bị hủy.", "\n\nThe running scan will be cancelled.") : "")
+                + L.T("\n\njustAV chỉ chạy lại khi bạn mở nó hoặc khởi động lại máy. Nếu chỉ muốn tắt bảo vệ một lúc, hãy dùng \"Tạm tắt bảo vệ…\" để justAV tự bật lại.", "\n\njustAV only runs again when you open it or restart the PC. To turn protection off for a while, use \"Pause protection…\" so justAV turns itself back on."),
+                L.T("Thoát", "Exit"), null) == 0;
         }
 
         /// <summary>Hộp thoại cảnh báo có dải đỏ; options null thì chỉ có nút xác nhận/hủy. Trả về lựa chọn, 0 khi không có lựa chọn, -1 nếu hủy.</summary>
@@ -65,12 +65,12 @@ namespace JustAV
                 var row = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 52, WrapContents = false, Padding = new Padding(0, 10, 0, 0) };
                 var okBtn = Theme.Btn(ok, true, () => d.DialogResult = DialogResult.OK);
                 okBtn.BackColor = Theme.DangerBg; okBtn.FlatAppearance.BorderColor = Theme.DangerBg; okBtn.Tag = null; // nút nguy hiểm: luôn đỏ
-                var cancel = Theme.Btn("Hủy", false, () => d.DialogResult = DialogResult.Cancel);
+                var cancel = Theme.Btn(L.T("Hủy", "Cancel"), false, () => d.DialogResult = DialogResult.Cancel);
                 row.Controls.Add(okBtn); row.Controls.Add(cancel);
                 var pad = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20, 14, 20, 8) };
                 pad.Controls.Add(row);
                 for (int i = radios.Length - 1; i >= 0; i--) pad.Controls.Add(radios[i]);
-                if (radios.Length > 0) pad.Controls.Add(new Label { Text = "Tắt trong bao lâu?", Dock = DockStyle.Top, Height = 28, Font = new Font("Segoe UI Semibold", 10f) });
+                if (radios.Length > 0) pad.Controls.Add(new Label { Text = L.T("Tắt trong bao lâu?", "Pause for how long?"), Dock = DockStyle.Top, Height = 28, Font = new Font("Segoe UI Semibold", 10f) });
                 pad.Controls.Add(body);
                 d.Controls.Add(pad); d.Controls.Add(head);
                 d.ClientSize = new Size(560, 50 + 14 + textH + (radios.Length > 0 ? 28 + radios.Sum(r => r.Height) : 0) + 52 + 12);

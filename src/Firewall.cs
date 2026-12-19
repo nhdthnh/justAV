@@ -17,9 +17,9 @@ namespace JustAV
         public string Name = "", Group = "", App = "", Service = "", Protocol = "", LocalPorts = "", RemotePorts = "", RemoteAddresses = "", Profiles = "";
         public bool Inbound, Allow, Enabled;
 
-        public string DirText { get { return Inbound ? "Vào" : "Ra"; } }
-        public string ActionText { get { return Allow ? "Cho phép" : "Chặn"; } }
-        public string Target { get { return App != "" ? App : Service != "" ? "Dịch vụ " + Service : Package != "" ? "Ứng dụng Microsoft Store" : "Mọi chương trình"; } }
+        public string DirText { get { return Inbound ? L.T("Vào", "In") : L.T("Ra", "Out"); } }
+        public string ActionText { get { return Allow ? L.T("Cho phép", "Allow") : L.T("Chặn", "Block"); } }
+        public string Target { get { return App != "" ? App : Service != "" ? L.T("Dịch vụ ", "Service ") + Service : Package != "" ? L.T("Ứng dụng Microsoft Store", "Microsoft Store app") : L.T("Mọi chương trình", "Any program"); } }
         public string Ports
         {
             get
@@ -88,7 +88,9 @@ namespace JustAV
         public int IntervalMs = 60000;
         public volatile List<FwRule> Rules = new List<FwRule>();
         public volatile bool[] ProfileOn = new bool[0];
-        public volatile string Status = "Chưa đọc tường lửa";
+        volatile string status;
+        /// <summary>Chưa có trạng thái thì hiện câu mặc định theo ngôn ngữ đang chọn.</summary>
+        public string Status { get { return status ?? L.T("Chưa đọc tường lửa", "Firewall not read yet"); } set { status = value; } }
         /// <summary>Tăng mỗi lần đọc xong, để giao diện biết khi nào cần vẽ lại.</summary>
         public volatile int Version;
         public event Action<List<FwChange>> Changed;
@@ -110,7 +112,7 @@ namespace JustAV
             while (true)
             {
                 try { RunOnce(); }
-                catch (Exception ex) { Status = "Không đọc được tường lửa: " + ex.Message; } // luồng nền không được chết
+                catch (Exception ex) { Status = L.T("Không đọc được tường lửa: ", "Could not read the firewall: ") + ex.Message; } // luồng nền không được chết
                 if (WaitHandle.WaitAny(new WaitHandle[] { stop, wake }, IntervalMs) == 0) return;
             }
         }
@@ -135,21 +137,21 @@ namespace JustAV
                 Diff(old.Item1, rules, changes);
                 for (int i = 0; i < prof.Length && i < old.Item2.Length; i++)
                     if (prof[i] != old.Item2[i])
-                        changes.Add(new FwChange { Kind = "Tường lửa", Important = !prof[i],
-                            Text = "Tường lửa hồ sơ " + ProfileNames[i] + (prof[i] ? " đã được BẬT" : " đã bị TẮT") });
+                        changes.Add(new FwChange { Kind = L.T("Tường lửa", "Firewall"), Important = !prof[i],
+                            Text = L.T("Tường lửa hồ sơ ", "Firewall profile ") + ProfileNames[i] + (prof[i] ? L.T(" đã được BẬT", " was turned ON") : L.T(" đã bị TẮT", " was turned OFF")) });
             }
             Save(rules, prof);
             Rules = rules; ProfileOn = prof;
             int inA = rules.Count(r => r.Inbound && r.Allow && r.Enabled), outB = rules.Count(r => !r.Inbound && !r.Allow && r.Enabled);
-            Status = rules.Count.ToString("N0") + " rule (" + rules.Count(r => r.Enabled).ToString("N0") + " đang bật: " + inA + " cho phép vào, " + outB + " chặn ra)   •   đọc lúc " + DateTime.Now.ToString("HH:mm:ss");
-            if (first) core.Log("Tường lửa", "Bắt đầu giám sát " + rules.Count.ToString("N0") + " rule tường lửa");
+            Status = rules.Count.ToString("N0") + " rule (" + rules.Count(r => r.Enabled).ToString("N0") + L.T(" đang bật: ", " enabled: ") + inA + L.T(" cho phép vào, ", " allow in, ") + outB + L.T(" chặn ra)   •   đọc lúc ", " block out)   •   read at ") + DateTime.Now.ToString("HH:mm:ss");
+            if (first) core.Log(L.T("Tường lửa", "Firewall"), L.T("Bắt đầu giám sát ", "Started monitoring ") + rules.Count.ToString("N0") + L.T(" rule tường lửa", " firewall rules"));
             if (changes.Count > 0)
             {
                 foreach (var c in changes)
                 {
                     c.When = DateTime.Now;
-                    if (own) { c.Important = false; c.Text += " (bạn thực hiện trong justAV)"; }
-                    core.Log("Tường lửa", c.Text);
+                    if (own) { c.Important = false; c.Text += L.T(" (bạn thực hiện trong justAV)", " (done by you in justAV)"); }
+                    core.Log(L.T("Tường lửa", "Firewall"), c.Text);
                 }
                 lock (recent) { recent.InsertRange(0, changes); if (recent.Count > 300) recent.RemoveRange(300, recent.Count - 300); }
                 var h = Changed; if (h != null && !own) h(changes);
@@ -177,7 +179,7 @@ namespace JustAV
 
         static FwChange Describe(string kind, FwRule r)
         {
-            string verb = kind == "Thêm" ? "Thêm rule" : kind == "Xóa" ? "Xóa rule" : kind == "Bật" ? "Bật rule" : "Tắt rule";
+            string verb = kind == "Thêm" ? L.T("Thêm rule", "Added rule") : kind == "Xóa" ? L.T("Xóa rule", "Deleted rule") : kind == "Bật" ? L.T("Bật rule", "Enabled rule") : L.T("Tắt rule", "Disabled rule");
             return new FwChange
             {
                 Kind = kind, Rule = r,
@@ -231,12 +233,12 @@ namespace JustAV
 
         static string ProtocolName(int p)
         {
-            switch (p) { case 6: return "TCP"; case 17: return "UDP"; case 1: return "ICMPv4"; case 58: return "ICMPv6"; case 256: return "Mọi giao thức"; default: return "Giao thức " + p; }
+            switch (p) { case 6: return "TCP"; case 17: return "UDP"; case 1: return "ICMPv4"; case 58: return "ICMPv6"; case 256: return L.T("Mọi giao thức", "Any protocol"); default: return L.T("Giao thức ", "Protocol ") + p; }
         }
 
         static string ProfileText(int p)
         {
-            if ((p & 7) == 7) return "Tất cả";
+            if ((p & 7) == 7) return L.T("Tất cả", "All");
             var l = new List<string>();
             for (int i = 0; i < 3; i++) if ((p & (1 << i)) != 0) l.Add(ProfileNames[i]);
             return string.Join(", ", l);
@@ -292,8 +294,8 @@ namespace JustAV
 
         public static string ProfileSummary(bool[] on)
         {
-            if (on.Length == 0) return "đang đọc…";
-            return string.Join("   ", on.Select((b, i) => ProfileNames[i] + ": " + (b ? "bật" : "TẮT")));
+            if (on.Length == 0) return L.T("đang đọc…", "reading…");
+            return string.Join("   ", on.Select((b, i) => ProfileNames[i] + ": " + (b ? L.T("bật", "on") : L.T("TẮT", "OFF"))));
         }
 
         public void Dispose() { stop.Set(); }

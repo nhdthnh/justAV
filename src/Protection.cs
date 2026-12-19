@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -192,7 +192,7 @@ namespace JustAV
                 w.Renamed += (s, e) => Enqueue(e.FullPath, true);
                 w.Error += (s, e) =>
                 {
-                    Raise("Quá nhiều thay đổi cùng lúc trong " + folder + " – đang kiểm tra lại tệp mới.");
+                    Raise(L.T("Quá nhiều thay đổi cùng lúc trong ", "Too many changes at once in ") + folder + L.T(" – đang kiểm tra lại tệp mới.", " – rechecking new files."));
                     ThreadPool.QueueUserWorkItem(_ => Rescan(folder));
                 };
                 w.EnableRaisingEvents = true;
@@ -201,7 +201,7 @@ namespace JustAV
             catch (Exception ex)
             {
                 if (!(ex is IOException || ex is ArgumentException || ex is UnauthorizedAccessException)) throw;
-                Raise("Không theo dõi được " + folder + ": " + ex.Message);
+                Raise(L.T("Không theo dõi được ", "Cannot watch ") + folder + ": " + ex.Message);
             }
         }
 
@@ -279,7 +279,7 @@ namespace JustAV
             }
             foreach (string d in now.Where(x => drives.Add(x)).ToList())
             {
-                Raise("Phát hiện USB " + d + " – đang quét.");
+                Raise(L.T("Phát hiện USB ", "USB drive detected: ") + d + L.T(" – đang quét.", " – scanning."));
                 Watch(d);
                 string root = d;
                 ThreadPool.QueueUserWorkItem(_ =>
@@ -302,7 +302,7 @@ namespace JustAV
                 { if (stop.WaitOne(500)) return; r = engine.ScanFile(path); }
                 if (r.Level == Level.Error)
                 {
-                    if (Engine.IsRisky(path) && File.Exists(Lp.X(path))) Raise("Không đọc được " + path + ": " + r.Detail);
+                    if (Engine.IsRisky(path) && File.Exists(Lp.X(path))) Raise(L.T("Không đọc được ", "Cannot read ") + path + ": " + r.Detail);
                     return;
                 }
                 Interlocked.Increment(ref scanned);
@@ -321,7 +321,7 @@ namespace JustAV
                 if (bad || sus)
                 { var h = Detected; if (h != null) h(new Finding { Result = r, Item = item, Error = error }); }
             }
-            catch (Exception ex) { Raise("Lỗi khi kiểm tra " + path + ": " + ex.Message); } // luồng giám sát không được chết
+            catch (Exception ex) { Raise(L.T("Lỗi khi kiểm tra ", "Error checking ") + path + ": " + ex.Message); } // luồng giám sát không được chết
         }
 
         void Raise(string s) { var h = Info; if (h != null) h(s); }
