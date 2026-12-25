@@ -159,5 +159,52 @@ namespace JustAV
             }
 
         }
+
+        /// <summary>Dừng một tiến trình theo pid. Trả về true nếu đã thoát.</summary>
+        public static bool Kill(int pid)
+        {
+            try { using (var p = Process.GetProcessById(pid)) { p.Kill(); return p.WaitForExit(3000); } }
+            catch (ArgumentException) { return true; }            // đã thoát
+            catch (InvalidOperationException) { return true; }
+            catch (System.ComponentModel.Win32Exception) { return false; } // thiếu quyền
+        }
+
+        // ----- Restart Manager: tìm tiến trình đang giữ một tệp (để truy thủ phạm sửa tệp mồi) -----
+        [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmStartSession(out uint handle, int flags, string key);
+        [DllImport("rstrtmgr.dll")] static extern int RmEndSession(uint handle);
+        [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+        static extern int RmRegisterResources(uint handle, uint nFiles, string[] files, uint nApps, IntPtr apps, uint nServices, string[] services);
+        [DllImport("rstrtmgr.dll")]
+        static extern int RmGetList(uint handle, out uint needed, ref uint count, [In, Out] RmProcessInfo[] info, ref uint reasons);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct RmUniqueProcess { public int Pid; public System.Runtime.InteropServices.ComTypes.FILETIME Started; }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct RmProcessInfo
+        {
+            public RmUniqueProcess Process;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string AppName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string ServiceShortName;
+            public int AppType; public uint AppStatus; public uint SessionId; [MarshalAs(UnmanagedType.Bool)] public bool Restartable;
+        }
+
+        /// <summary>Các pid đang mở (hoặc vừa mở) tệp này. Rỗng nếu không xác định được.</summary>
+        public static int[] UsingFile(string path)
+        {
+            uint handle; if (RmStartSession(out handle, 0, Guid.NewGuid().ToString("N")) != 0) return new int[0];
+            try
+            {
+                if (RmRegisterResources(handle, 1, new[] { path }, 0, IntPtr.Zero, 0, null) != 0) return new int[0];
+                uint needed = 0, count = 0, reasons = 0;
+                int rc = RmGetList(handle, out needed, ref count, null, ref reasons);
+                if (needed == 0) return new int[0];
+                var info = new RmProcessInfo[needed]; count = needed;
+                rc = RmGetList(handle, out needed, ref count, info, ref reasons);
+                if (rc != 0) return new int[0];
+                return info.Take((int)count).Select(x => x.Process.Pid).ToArray();
+            }
+            catch (DllNotFoundException) { return new int[0]; }
+            finally { RmEndSession(handle); }
+        }
     }
 }

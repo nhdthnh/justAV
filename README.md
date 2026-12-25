@@ -43,13 +43,26 @@ Nguồn công khai MalShare được tải mỗi ngày mà không cần khóa, n
 | Trùng mẫu đã biết, hoặc Defender (nếu có) xác định | Cách ly ngay, rồi hỏi: giữ / khôi phục và tin cậy / xóa |
 | Đáng ngờ theo dấu hiệu, là tệp mới | Cách ly, rồi hỏi (tắt được ở Tổng quan) |
 | Đáng ngờ, chương trình đang chạy | Hỏi trước, vì tắt nhầm có thể mất việc đang làm |
+| Tiến trình sửa/xóa hàng loạt tệp mồi (nghi mã hóa tống tiền) | Dừng và cách ly tiến trình chưa ký số ngay |
+| Chương trình lạ tự thêm vào khởi động cùng Windows | Quét và hỏi ý kiến |
+| Tiến trình chạy lệnh xóa bản sao lưu / tắt khôi phục / tắt Defender | Cảnh báo; chặn ngay nếu bật "cách ly cả tệp đáng ngờ" |
 
 Không trả lời thì tệp đã cách ly vẫn nằm trong cách ly.
 
+## Giám sát hành vi (từ bản 2.8.0)
+
+Ngoài quét theo hash/dấu hiệu (nhận mã độc qua *tệp là gì*), justAV còn theo dõi *chương trình làm gì*, nên bắt được cả mẫu chưa từng biết. Bật/tắt ở **Tổng quan** → ô *"Chặn hành vi mã độc…"* (mặc định bật). Toàn bộ chạy user-mode, chỉ phản ứng:
+
+- **Mồi nhử chống mã hóa tống tiền (ransomware):** justAV rải vài **tệp mồi ẩn** vào Desktop, Documents, Downloads… Tiến trình nào sửa hoặc xóa chúng bị coi là đang mã hóa hàng loạt; justAV truy thủ phạm bằng Restart Manager, và nếu đó là chương trình **chưa có chữ ký số** nằm ngoài thư mục Windows thì **dừng và cách ly ngay**. Nếu thủ phạm đã ký số hoặc không truy được, justAV **báo động to** kèm danh sách chương trình mới chạy đáng ngờ để bạn tự xử lý.
+- **Canh mục tự khởi động:** chương trình vừa tự thêm vào Run/RunOnce của registry hoặc thư mục Startup sẽ được **quét ngay**; mã độc đã biết thì cách ly, chương trình lạ chưa ký số thì hỏi ý kiến.
+- **Canh lệnh phá hoại:** tiến trình chạy lệnh **xóa bản sao lưu** (`vssadmin delete shadows`, `wmic shadowcopy delete`, `wbadmin delete`…), **tắt khôi phục** (`bcdedit`), hay **tắt Defender** (`Set-MpPreference -Disable…`) sẽ bị cảnh báo; với lệnh gần như không bao giờ hợp lệ trên máy thường, justAV **dừng tiến trình** đó khi tùy chọn *"cách ly cả tệp đáng ngờ"* đang bật.
+
+Đây là lớp phòng thủ bổ sung, **không thay thế** driver nhân hệ điều hành của Defender: nó phản ứng sau khi hành vi bắt đầu và có thể bỏ lọt tiến trình quá ngắn. Kiểm thử của lớp này chỉ dùng mẫu vô hại tự tạo (không có mã độc thật).
+
 ## Giới hạn
 
-- So mã hash chỉ nhận ra **đúng tệp đã biết**; chỉ cần đổi một byte là thoát. Mã độc mới hoặc nhắm riêng vào bạn thường sẽ lọt.
-- Chạy ở user-mode: phản ứng sau khi tệp xuất hiện hoặc chương trình đã chạy (khoảng nửa giây trở lên), không chặn trước.
+- So mã hash chỉ nhận ra **đúng tệp đã biết**; chỉ cần đổi một byte là thoát. Mã độc mới hoặc nhắm riêng vào bạn thường sẽ lọt. Lớp giám sát hành vi (xem dưới) đỡ được phần nào nhưng vẫn là phản ứng, không chặn trước.
+- Chạy ở user-mode: phản ứng sau khi tệp xuất hiện hoặc chương trình đã chạy (khoảng nửa giây trở lên), không chặn trước. Việc truy thủ phạm sửa tệp mồi dựa vào Restart Manager + chữ ký số; lệnh phá hoại chạy xong dưới ~0,9 giây có thể lọt khỏi vòng dò. Muốn chặn trước ở mức nhân hệ điều hành thì cần Defender.
 - Không phát hiện mã độc chỉ trong bộ nhớ, rootkit, trang web lừa đảo.
 - Tệp trên 16 MB: so hash toàn bộ, chỉ kiểm tra dấu hiệu ở 16 MB đầu. RAR, 7z, ISO, ZIP có mật khẩu không được giải nén.
 - Không xử lý tệp trong thư mục Windows. Mã độc chạy cùng tài khoản hoặc có quyền quản trị có thể tắt ứng dụng.
@@ -158,7 +171,7 @@ Kho nội bộ chỉ biết mẫu đã có. Để bắt những tệp lạ — n
 - Có giới hạn nhịp (~4 lượt/phút, ~450/ngày) và bộ nhớ đệm 14 ngày (`vtcache.txt`) để hợp gói miễn phí.
 - Khi từ **4 máy quét trở lên** báo độc, tệp bị **cách ly ngay rồi hỏi ý kiến** như phát hiện thường (`VirusTotal.<số>`); VirusTotal chưa biết (404) thì để nguyên.
 
-**Giới hạn:** đây vẫn là máy quét theo hash + đối chiếu đám mây, **không** giám sát hành vi. Crack bị nén mà VirusTotal chưa thấy, hoặc mẫu vừa chỉnh sửa, vẫn có thể lọt. Và crack thường bắt người dùng tắt antivirus/chạy quyền admin — không công cụ nào cứu được bước đó.
+**Giới hạn:** đây là máy quét theo hash + đối chiếu đám mây; phần giám sát hành vi nằm ở mục riêng bên trên. Crack bị nén mà VirusTotal chưa thấy, hoặc mẫu vừa chỉnh sửa, vẫn có thể lọt qua bước quét — khi đó chỉ còn trông vào lớp giám sát hành vi lúc nó chạy. Và crack thường bắt người dùng tắt antivirus/chạy quyền admin — không công cụ nào cứu được bước đó.
 
 ## Kiểm thử trong máy ảo
 

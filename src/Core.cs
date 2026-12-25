@@ -26,6 +26,7 @@ namespace JustAV
         /// <summary>Phiên bản trước nếu lần chạy này là ngay sau khi cập nhật, ngược lại null.</summary>
         public readonly string UpdatedFrom;
         public Monitor Monitor;
+        public Behavior Behavior;
         readonly Dictionary<string, string> settings = new Dictionary<string, string>();
         readonly object logLock = new object();
 
@@ -33,6 +34,8 @@ namespace JustAV
         public event Action<Finding> Detected;
         /// <summary>Bảo vệ thời gian thực vừa bật/tắt (có thể gọi từ luồng nền).</summary>
         public event Action ProtectionChanged;
+        /// <summary>Cảnh báo hành vi không gắn tệp cách ly được (tiêu đề, chi tiết) — để hiện thông báo khay.</summary>
+        public event Action<string, string> BehaviorAlarm;
 
         public Core(string dataDir)
         {
@@ -116,6 +119,7 @@ namespace JustAV
                 if (resumeTimer != null) { resumeTimer.Dispose(); resumeTimer = null; }
                 PausedUntil = null;
                 if (Monitor != null) { Monitor.Dispose(); Monitor = null; }
+                if (Behavior != null) { Behavior.Dispose(); Behavior = null; }
                 if (on)
                 {
                     var m = new Monitor(Engine, Quarantine) { QuarantineSuspicious = Flag("quarantineSuspicious") };
@@ -123,6 +127,19 @@ namespace JustAV
                     m.Detected += OnDetected;
                     m.Start();
                     Monitor = m;
+                    if (Flag("behavior"))
+                    {
+                        var b = new Behavior(Engine, Quarantine, Targets.UserFolders()) { QuarantineSuspicious = Flag("quarantineSuspicious") };
+                        b.Info += s => Log(L.T("Hành vi", "Behavior"), s);
+                        b.Detected += OnDetected;
+                        b.Alarm += (title, detail) =>
+                        {
+                            Log(L.T("Hành vi", "Behavior"), title + " – " + detail);
+                            var ha = BehaviorAlarm; if (ha != null) ha(title, detail);
+                        };
+                        b.Start();
+                        Behavior = b;
+                    }
                 }
             }
             Log(L.T("Bảo vệ", "Protection"), on ? L.T("Bật bảo vệ thời gian thực", "Real-time protection on") : L.T("Tắt bảo vệ thời gian thực", "Real-time protection off"));
@@ -211,6 +228,7 @@ namespace JustAV
             Cloud.Dispose();
             lock (protLock) { if (resumeTimer != null) resumeTimer.Dispose(); }
             if (Monitor != null) Monitor.Dispose();
+            if (Behavior != null) Behavior.Dispose();
         }
     }
 
