@@ -21,7 +21,7 @@ namespace JustAV
     static class Program
     {
         /// <summary>Phiên bản ứng dụng (Major.Minor.Build). Tag release trên GitHub phải là "v" + Version.</summary>
-        public const string Version = "2.7.0";
+        public const string Version = "2.8.0";
         const string ShowName = "justAV.Show", ExitName = "justAV.Exit", MutexName = "justAV.SingleInstance";
         public static string DefaultData
         { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "justAV"); } }
@@ -146,6 +146,8 @@ namespace JustAV
                         : L.T("Tệp mới và USB không được kiểm tra. Nhấp phải biểu tượng justAV → Bật lại bảo vệ.", "New files and USB drives are not checked. Right-click the justAV icon → Resume protection."), ToolTipIcon.Warning, OpenOverview);
             });
             core.Detected += f => Ui(() => { queue.Enqueue(f); NextAlert(); });
+            core.BehaviorAlarm += (title, detail) => Ui(() =>
+                Balloon(title, detail.Length > 220 ? detail.Substring(0, 220) + "…" : detail, ToolTipIcon.Warning, OpenOverview));
             core.AppUpdate.Available += r => Ui(() =>
             {
                 Balloon(L.T("Có phiên bản justAV mới: ", "New justAV version: ") + r.Version, core.AppUpdate.AutoInstall ? L.T("Đang tải và cài đặt…", "Downloading and installing…") : L.T("Mở justAV để cập nhật.", "Open justAV to update."), ToolTipIcon.Info, OpenOverview);

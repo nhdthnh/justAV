@@ -52,6 +52,8 @@ namespace JustAV
                 DbTests(root);
                 UpdateTests(root);
                 CloudTests(root);
+                using (var e = new Engine(Path.Combine(root, "behdata")))
+                { var q = new Quarantine(Path.Combine(root, "behdata")); BehaviorTests(e, q, root); }
                 Screens(root, Path.Combine(root, "ui"));
             }
             finally { Directory.Delete(Lp.X(root).StartsWith(@"\\?\") ? root : @"\\?\" + root, true); }
@@ -263,6 +265,74 @@ namespace JustAV
                 c.Engine.ScanFile(noKey);
                 Thread.Sleep(300);
                 Check("đám mây: không có khóa thì không gửi gì", seen.Count == 0 && File.Exists(noKey));
+            }
+        }
+
+        static void BehaviorTests(Engine e, Quarantine q, string root)
+        {
+            string box = Path.Combine(root, "behbox"); Directory.CreateDirectory(box);
+
+            // --- 3. So khớp lệnh phá hoại (thuần chuỗi, không chạy gì) ---
+            Check("lệnh: bắt vssadmin delete shadows", Behavior.MatchDestructive("C:\\Windows\\System32\\vssadmin.exe delete shadows /all /quiet") != null);
+            Check("lệnh: bắt wmic shadowcopy delete", Behavior.MatchDestructive("wmic shadowcopy delete") != null);
+            Check("lệnh: bắt lệnh tắt Defender", Behavior.MatchDestructive("powershell -c Set-MpPreference -DisableRealtimeMonitoring $true") != null);
+            Check("lệnh: phân biệt mức cao/thấp", Behavior.MatchDestructive("vssadmin delete shadows")[2] == "1" && Behavior.MatchDestructive("cipher /w:C")[2] == "0");
+            Check("lệnh: không báo nhầm lệnh thường", Behavior.MatchDestructive("dir c:\\ /s") == null && Behavior.MatchDestructive("") == null && Behavior.MatchDestructive(null) == null);
+
+            // --- 1. Mồi nhử ransomware: tiến trình sửa tệp mồi bị dừng và cách ly ---
+            string cf = Path.Combine(box, "canary"); Directory.CreateDirectory(cf);
+            using (var b = new Behavior(e, q, new List<string> { cf }, false))
+            {
+                var hits = new List<string>();
+                b.Detected += x => { lock (hits) hits.Add(x.Result.Threat + ":" + (x.Item != null)); };
+                b.Info += s => Console.WriteLine("      info: " + s);
+                b.Start();
+                Thread.Sleep(400); // chờ rải tệp mồi
+                string canary = Path.Combine(cf, Behavior.CanaryNames[0]);
+                Check("mồi nhử: đã rải tệp mồi (ẩn)", File.Exists(Lp.X(canary)));
+                string helper = Path.Combine(box, "ransim.exe");
+                Compile("class P{static void Main(string[] a){using(var f=System.IO.File.Open(a[0],System.IO.FileMode.Open,System.IO.FileAccess.ReadWrite,System.IO.FileShare.ReadWrite)){for(int i=0;i<120;i++){f.Seek(0,System.IO.SeekOrigin.End);f.WriteByte(7);f.Flush(true);System.Threading.Thread.Sleep(120);}}}}", helper);
+                var sw = Stopwatch.StartNew();
+                using (var p = Process.Start(new ProcessStartInfo(helper, "\"" + canary + "\"") { UseShellExecute = false, CreateNoWindow = true }))
+                {
+                    bool killed = p.WaitForExit(12000);
+                    Check("mồi nhử: dừng và cách ly tiến trình sửa tệp mồi", killed && Wait(() => !File.Exists(Lp.X(helper)), 5000));
+                    Console.WriteLine("      " + sw.ElapsedMilliseconds + " ms");
+                    Check("mồi nhử: báo đúng loại mã hóa tống tiền", Wait(() => { lock (hits) return hits.Contains("Behavior.MaHoaTongTien:True"); }, 2000));
+                    if (!p.HasExited) p.Kill();
+                }
+            }
+
+            // --- 2. Canh mục tự khởi động: chương trình vừa thêm vào Run bị phát hiện ---
+            string mal = Path.Combine(box, "autostart-mau.exe");
+            File.WriteAllText(mal, "autostart " + Engine.TestMarker); // nội dung = mẫu thử vô hại -> engine coi là mã độc
+            using (var b = new Behavior(e, q, new List<string>(), false))
+            {
+                var hits = new List<string>();
+                b.Detected += x => { lock (hits) hits.Add(x.Result.Path); };
+                b.Start();
+                const string runKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+                const string valName = "justAVBehaviorTest";
+                try
+                {
+                    using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(runKey, true)) k.SetValue(valName, "\"" + mal + "\"");
+                    Check("tự khởi động: phát hiện chương trình vừa thêm vào Run", Wait(() => { lock (hits) return hits.Contains(mal); }, 9000));
+                    Check("tự khởi động: đã cách ly mẫu thử", !File.Exists(Lp.X(mal)));
+                }
+                finally { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(runKey, true)) if (k != null) k.DeleteValue(valName, false); }
+            }
+
+            // --- 3b. Canh lệnh (qua WMI): tiến trình chạy lệnh xóa sao lưu bị cảnh báo ---
+            using (var b = new Behavior(e, q, new List<string>(), true) { QuarantineSuspicious = false }) // không dừng để test an toàn
+            {
+                var al = new List<string>();
+                b.Alarm += (t, d) => { lock (al) al.Add(t); };
+                b.Info += s => Console.WriteLine("      info: " + s);
+                b.Start();
+                Thread.Sleep(300);
+                // Chuỗi "vssadmin delete shadows" chỉ là VĂN BẢN in ra; Start-Sleep giữ tiến trình sống đủ để vòng dò bắt. Không thực thi gì phá hoại.
+                Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -Command \"Start-Sleep -Seconds 6; Write-Output 'vssadmin delete shadows'\"") { UseShellExecute = false, CreateNoWindow = true });
+                Check("lệnh: cảnh báo tiến trình mang lệnh xóa sao lưu trên dòng lệnh", Wait(() => { lock (al) return al.Count > 0; }, 12000));
             }
         }
 

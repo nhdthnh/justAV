@@ -24,7 +24,7 @@ namespace JustAV
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 400 };
         Label statusTitle, statusText, dbState, stats, scanStatus, appState;
         Panel banner;
-        CheckBox realtime, holdSus, autostart, autoUpdate;
+        CheckBox realtime, holdSus, autostart, autoUpdate, behavior;
         ListView found, qlist, log, fwRules, fwChanges;
         Label fwState, fwTitle, fwText;
         Panel fwBanner;
@@ -65,6 +65,7 @@ namespace JustAV
             RefreshQuarantine();
             realtime.Checked = core.Monitor != null;
             holdSus.Checked = core.Flag("quarantineSuspicious");
+            behavior.Checked = core.Flag("behavior");
             autoUpdate.Checked = core.AppUpdate.AutoInstall;
             autoUpdate.CheckedChanged += (s, e) => core.Set("autoUpdate", autoUpdate.Checked ? "1" : "0");
             fwAlerts.Checked = core.Flag("firewallAlerts");
@@ -73,7 +74,8 @@ namespace JustAV
             realtime.AutoCheck = false; // tắt phải qua hộp thoại xác nhận
             realtime.Click += (s, e) => { Guard.PauseOrResume(core, this); UpdateState(); };
             holdSus.CheckedChanged += (s, e) =>
-            { core.Set("quarantineSuspicious", holdSus.Checked ? "1" : "0"); if (core.Monitor != null) core.Monitor.QuarantineSuspicious = holdSus.Checked; };
+            { core.Set("quarantineSuspicious", holdSus.Checked ? "1" : "0"); if (core.Monitor != null) core.Monitor.QuarantineSuspicious = holdSus.Checked; if (core.Behavior != null) core.Behavior.QuarantineSuspicious = holdSus.Checked; };
+            behavior.CheckedChanged += (s, e) => { core.Set("behavior", behavior.Checked ? "1" : "0"); if (core.Monitor != null) core.Resume(); };
             autostart.CheckedChanged += (s, e) => Setup.Autostart(autostart.Checked, Application.ExecutablePath);
             IntPtr force = Handle;
             core.Logged += OnLogged;
@@ -179,6 +181,7 @@ namespace JustAV
             stats = Note("", 28);
             realtime = new CheckBox { Text = L.T("Bảo vệ thời gian thực (tệp mới, chương trình mới, USB)", "Real-time protection (new files, new programs, USB)"), Height = 32 };
             holdSus = new CheckBox { Text = L.T("Cách ly cả tệp đáng ngờ trước khi hỏi (tắt nếu hay bị báo nhầm)", "Also quarantine suspicious files before asking (turn off if you get false alarms)"), Height = 32 };
+            behavior = new CheckBox { Text = L.T("Chặn hành vi mã độc: mã hóa tống tiền, tự thêm khởi động, xóa bản sao lưu", "Block malware behavior: ransomware encryption, startup persistence, backup deletion"), Height = 32 };
             autostart = new CheckBox { Text = L.T("Khởi động cùng Windows", "Start with Windows"), Height = 32 };
             autoUpdate = new CheckBox { Text = L.T("Tự động tải và cài phiên bản justAV mới (từ GitHub Releases)", "Automatically download and install new justAV versions (from GitHub Releases)"), Height = 32 };
             appState = Note("", 28);
@@ -188,7 +191,7 @@ namespace JustAV
                 Btn(L.T("Nhập danh sách hash…", "Import hash list…"), false, ImportHashes));
             var row2 = Row(Btn(L.T("Khóa VirusTotal…", "VirusTotal key…"), false, AskVtKey), Btn(L.T("Kiểm tra phiên bản mới", "Check for new version"), false, CheckAppUpdate));
             if (!Setup.Installed) row2.Controls.Add(Btn(L.T("Cài vào máy này", "Install on this PC"), false, InstallHere));
-            return Stack(false, Title(L.T("Tổng quan", "Overview")), banner, Gap(14), dbState, stats, appState, Gap(6), realtime, holdSus, autostart, autoUpdate, Gap(8), row, row2, Gap(8),
+            return Stack(false, Title(L.T("Tổng quan", "Overview")), banner, Gap(14), dbState, stats, appState, Gap(6), realtime, behavior, holdSus, autostart, autoUpdate, Gap(8), row, row2, Gap(8),
                 Note(L.T("Không phần mềm nào chặn được mọi mã độc. Khi không có antivirus khác, justAV chỉ nhận ra mẫu đã có trong kho và một số dấu hiệu đáng ngờ. Hãy cập nhật Windows và sao lưu dữ liệu quan trọng.", "No software stops all malware. Without another antivirus, justAV only recognizes samples already in its database and some suspicious signs. Keep Windows updated and back up important data."), 50));
         }
 
