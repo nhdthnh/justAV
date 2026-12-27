@@ -71,6 +71,7 @@ namespace JustAV
                     SystemScanTests(e);
                     MemoryScanTests(e, Path.Combine(root, "mem"));
                     AmsiProviderTests();
+                    RuleFileTests(root);
                 }
                 Screens(root, Path.Combine(root, "ui"));
             }
@@ -507,6 +508,29 @@ namespace JustAV
             {
                 if (p != null) { try { if (!p.HasExited) p.Kill(); } catch (Exception) { } p.Dispose(); }
             }
+        }
+
+        static void RuleFileTests(string root)
+        {
+            Check("bộ luật: đủ mẫu dòng lệnh [" + RuleFile.Lines("CMD").Count() + "]", RuleFile.Lines("CMD").Count() == 28);
+            string raw = Encoding.ASCII.GetString(File.ReadAllBytes(System.Reflection.Assembly.GetExecutingAssembly().Location));
+            Check("bộ luật: không nằm nguyên văn trong exe", raw.IndexOf("SCRIPT|", StringComparison.Ordinal) < 0);
+
+            // Gỡ cài đặt: exe đang chạy phải rời khỏi thư mục cài và thư mục bị xóa.
+            string dir = Path.Combine(root, "go-cai"), exe = Path.Combine(dir, "chay.exe"), cwd = Environment.CurrentDirectory;
+            Directory.CreateDirectory(dir);
+            File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), exe);
+            var old = new HashSet<string>(Directory.GetFiles(Path.GetTempPath(), "justAV-removed-*.tmp"));
+            using (var p = Process.Start(new ProcessStartInfo(exe, "-n 30 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() }))
+            {
+                Thread.Sleep(500);
+                bool running = !p.HasExited;
+                Setup.RemoveRunningExe(exe, dir);
+                Check("gỡ cài đặt: dời exe đang chạy và xóa thư mục", running && !p.HasExited && !Directory.Exists(dir));
+                if (!p.HasExited) { p.Kill(); p.WaitForExit(); }
+            }
+            Environment.CurrentDirectory = cwd;
+            foreach (string f in Directory.GetFiles(Path.GetTempPath(), "justAV-removed-*.tmp")) if (!old.Contains(f)) File.Delete(f);
         }
 
         static void AmsiProviderTests()

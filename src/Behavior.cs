@@ -366,44 +366,11 @@ namespace JustAV
 
         // ---------- 3. Canh lệnh phá hoại / tắt bảo vệ / tải-chạy mã độc ----------
         class Sig { public Regex Rx; public string Threat, Why; public bool High; }
-        static readonly Sig[] CmdSigs =
+        static readonly Sig[] CmdSigs = RuleFile.Lines("CMD").Select(p =>
         {
-            // Xóa bản sao lưu / tắt khôi phục
-            new Sig { Rx = new Regex(@"vssadmin(\.exe)?\b[^\r\n]{0,120}\bdelete\b[^\r\n]{0,30}\bshadows?\b", RegexOptions.IgnoreCase), Threat = "Behavior.XoaSaoLuu", Why = "vssadmin delete shadows", High = true },
-            new Sig { Rx = new Regex(@"wmic(\.exe)?\b[^\r\n]{0,120}\bshadowcopy\b[^\r\n]{0,30}\bdelete\b", RegexOptions.IgnoreCase), Threat = "Behavior.XoaSaoLuu", Why = "wmic shadowcopy delete", High = true },
-            new Sig { Rx = new Regex(@"wbadmin(\.exe)?\b[^\r\n]{0,60}\bdelete\b[^\r\n]{0,40}\b(catalog|systemstatebackup|backup)\b", RegexOptions.IgnoreCase), Threat = "Behavior.XoaSaoLuu", Why = "wbadmin delete", High = true },
-            new Sig { Rx = new Regex(@"bcdedit(\.exe)?\b[^\r\n]{0,120}(recoveryenabled\s+no|bootstatuspolicy\s+ignoreallfailures)", RegexOptions.IgnoreCase), Threat = "Behavior.TatKhoiPhuc", Why = "bcdedit disable recovery", High = true },
-            new Sig { Rx = new Regex(@"reagentc(\.exe)?\b[^\r\n]{0,40}/disable\b", RegexOptions.IgnoreCase), Threat = "Behavior.TatKhoiPhuc", Why = "reagentc /disable", High = true },
-            // Tắt Defender / thêm loại trừ
-            new Sig { Rx = new Regex(@"set-mppreference[^\r\n]{0,160}-disable\w+\s+(\$true|1)\b", RegexOptions.IgnoreCase), Threat = "Behavior.TatDefender", Why = "Set-MpPreference disable", High = true },
-            new Sig { Rx = new Regex(@"add-mppreference[^\r\n]{0,160}-exclusion(path|process|extension|ipaddress)\b", RegexOptions.IgnoreCase), Threat = "Behavior.TatDefender", Why = "Add-MpPreference exclusion", High = true },
-            new Sig { Rx = new Regex(@"reg(\.exe)?\s+add[^\r\n]{0,200}(disableantispyware|disableantivirus|disablerealtimemonitoring|disablebehaviormonitoring|disableioavprotection|disablescriptscanning)[^\r\n]{0,100}/d\s+1\b", RegexOptions.IgnoreCase), Threat = "Behavior.TatDefender", Why = "registry disable Defender", High = true },
-            new Sig { Rx = new Regex(@"(sc(\.exe)?\s+(stop|config)\b[^\r\n]{0,80}\b(windefend|wscsvc|securityhealthservice|msmpeng|sense)\b|net(\.exe)?\s+stop\s+(windefend|wscsvc|securityhealthservice|msmpeng|sense)\b)", RegexOptions.IgnoreCase), Threat = "Behavior.TatDefender", Why = "stop security service", High = true },
-            new Sig { Rx = new Regex(@"taskkill(\.exe)?[^\r\n]{0,100}/im\s+[""']?(msmpeng|windefend|securityhealthservice|justav)(\.exe)?\b", RegexOptions.IgnoreCase), Threat = "Behavior.TatDefender", Why = "taskkill antivirus process", High = true },
-            // Tắt tường lửa
-            new Sig { Rx = new Regex(@"netsh(\.exe)?\s+(advfirewall|firewall)\b[^\r\n]{0,100}(state\s+off|opmode\s+disable)", RegexOptions.IgnoreCase), Threat = "Behavior.TatTuongLua", Why = "netsh firewall off", High = true },
-            new Sig { Rx = new Regex(@"reg(\.exe)?\s+add[^\r\n]{0,160}enablefirewall[^\r\n]{0,80}/d\s+0\b", RegexOptions.IgnoreCase), Threat = "Behavior.TatTuongLua", Why = "registry disable firewall", High = true },
-            // Xóa nhật ký / dấu vết
-            new Sig { Rx = new Regex(@"(wevtutil(\.exe)?\s+(cl|clear-log)\b|clear-eventlog\b|get-winevent[^\r\n]{0,80}-clearlog\b)", RegexOptions.IgnoreCase), Threat = "Behavior.XoaNhatKy", Why = "clear event log", High = true },
-            new Sig { Rx = new Regex(@"cipher(\.exe)?\b[^\r\n]{0,30}/w:", RegexOptions.IgnoreCase), Threat = "Behavior.XoaDuLieu", Why = "cipher /w wipe free space", High = false },
-            new Sig { Rx = new Regex(@"fsutil\b[^\r\n]{0,40}\busn\b[^\r\n]{0,30}deletejournal", RegexOptions.IgnoreCase), Threat = "Behavior.XoaNhatKy", Why = "fsutil usn deletejournal", High = false },
-            // Tải và chạy không qua tệp / LOLBin
-            new Sig { Rx = new Regex(@"mshta(\.exe)?\s+[""']?(https?://|javascript:|vbscript:)", RegexOptions.IgnoreCase), Threat = "Behavior.TaiVaChay", Why = "mshta remote script", High = true },
-            new Sig { Rx = new Regex(@"regsvr32(\.exe)?[^\r\n]{0,120}(/i:\s*https?://|scrobj\.dll)", RegexOptions.IgnoreCase), Threat = "Behavior.TaiVaChay", Why = "regsvr32 scrobj scriptlet", High = true },
-            new Sig { Rx = new Regex(@"rundll32(\.exe)?[^\r\n]{0,100}\bjavascript:", RegexOptions.IgnoreCase), Threat = "Behavior.TaiVaChay", Why = "rundll32 javascript", High = true },
-            new Sig { Rx = new Regex(@"powershell(\.exe)?[^\r\n]{0,160}(-w(indowstyle)?\s+hidden|exec(utionpolicy)?\s+bypass)[^\r\n]{0,160}(-enc|-encodedcommand|-e\s+[a-z0-9+/=]{20,})", RegexOptions.IgnoreCase), Threat = "Behavior.TaiVaChay", Why = "hidden encoded PowerShell", High = true },
-            new Sig { Rx = new Regex(@"powershell(\.exe)?[^\r\n]{0,200}(downloadstring|downloadfile|downloaddata|invoke-webrequest|net\.webclient|\biwr\b)[^\r\n]{0,200}(iex|invoke-expression|start-process)", RegexOptions.IgnoreCase), Threat = "Behavior.TaiVaChay", Why = "PowerShell download and execute", High = false },
-            new Sig { Rx = new Regex(@"powershell(\.exe)?[^\r\n]{0,200}(-enc|-encodedcommand|-e)\s+[a-z0-9+/=]{40,}", RegexOptions.IgnoreCase), Threat = "Behavior.LenhMaHoa", Why = "encoded PowerShell command", High = false },
-            new Sig { Rx = new Regex(@"certutil(\.exe)?[^\r\n]{0,120}-urlcache[^\r\n]{0,80}https?://", RegexOptions.IgnoreCase), Threat = "Behavior.TaiVaChay", Why = "certutil download", High = false },
-            new Sig { Rx = new Regex(@"bitsadmin(\.exe)?[^\r\n]{0,100}/transfer\b", RegexOptions.IgnoreCase), Threat = "Behavior.TaiVaChay", Why = "bitsadmin transfer", High = false },
-            new Sig { Rx = new Regex(@"wmic(\.exe)?[^\r\n]{0,120}process\s+call\s+create\b", RegexOptions.IgnoreCase), Threat = "Behavior.TaiVaChay", Why = "wmic process call create", High = false },
-            // Đánh cắp thông tin xác thực
-            new Sig { Rx = new Regex(@"(procdump(\.exe)?[^\r\n]{0,120}lsass|comsvcs\.dll[^\r\n]{0,120}minidump|reg(\.exe)?\s+save[^\r\n]{0,120}(hklm\\(sam|security|system)\b|\\sam\b))", RegexOptions.IgnoreCase), Threat = "Behavior.DocMatKhau", Why = "dump credentials", High = true },
-            // Tự khởi động / tạo tài khoản / tác vụ định kỳ
-            new Sig { Rx = new Regex(@"reg(\.exe)?\s+add[^\r\n]{0,200}(currentversion\\run|currentversion\\runonce|winlogon|image file execution options|appinit_dlls)\b", RegexOptions.IgnoreCase), Threat = "Behavior.TuKhoiDong", Why = "registry autostart", High = false },
-            new Sig { Rx = new Regex(@"schtasks(\.exe)?[^\r\n]{0,200}/create\b[^\r\n]{0,200}(powershell|cmd(\.exe)?|mshta|wscript|cscript|regsvr32|rundll32|https?://)", RegexOptions.IgnoreCase), Threat = "Behavior.TaoTacVu", Why = "schtasks create suspicious task", High = false },
-            new Sig { Rx = new Regex(@"(net(\.exe)?\s+user\b[^\r\n]{0,120}/add\b|net(\.exe)?\s+localgroup\s+administrators\b[^\r\n]{0,120}/add\b)", RegexOptions.IgnoreCase), Threat = "Behavior.TaoTaiKhoan", Why = "create user/admin account", High = false }
-        };
+            int slash = p[2].IndexOf('/');
+            return new Sig { Rx = new Regex(p[3], RegexOptions.IgnoreCase), Threat = p[2].Substring(0, slash), Why = p[2].Substring(slash + 1), High = p[1] == "1" };
+        }).ToArray();
 
         /// <summary>Trả về (threat, lý do, mức cao) nếu dòng lệnh khớp hành vi phá hoại, ngược lại null. Thuần so khớp — kiểm thử được.</summary>
         public static string[] MatchDestructive(string cmdline)

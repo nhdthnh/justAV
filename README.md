@@ -67,7 +67,7 @@ Ngoài quét theo hash/dấu hiệu (nhận mã độc qua *tệp là gì*), jus
 
 ## Bảo vệ nâng cao (từ bản 3.0.0)
 
-Trang **Nâng cao** gom các lớp bảo vệ mới. Các thao tác ghi vào hệ thống (dịch vụ, AMSI, hosts, Security Center) cần quyền quản trị nên Windows sẽ hỏi UAC:
+Trang **Nâng cao** gom các lớp bảo vệ mới. Các thao tác ghi vào hệ thống (dịch vụ, AMSI, hosts) cần quyền quản trị nên Windows sẽ hỏi UAC:
 
 - **Quét tiến trình và bộ nhớ** (nút ở trang **Quét**, cũng chạy kèm *Quét nhanh*): kiểm tra tệp chính và mô-đun đã nạp của các tiến trình đang chạy (bỏ qua tệp đã ký số trong thư mục Windows), đọc các vùng nhớ riêng đã commit để tìm PE nhúng (reflective DLL/shellcode) và mẫu thử nằm trong bộ nhớ. Kết quả trong bộ nhớ không thể cách ly như tệp nên chỉ hiện để bạn xử lý (ví dụ dừng tiến trình).
 - **Quét hệ thống / dấu hiệu rootkit** (nút ở trang **Quét**, cũng chạy kèm *Quét nhanh*): kiểm tra mục tự khởi động mở rộng (Run/RunOnce 32/64-bit, Policies, Winlogon `Shell`/`Userinit`, AppInit_DLLs, IFEO `Debugger`, thư mục Startup), dịch vụ chạy từ thư mục người dùng hoặc qua trình thông dịch (`cmd`, `powershell`, `mshta`…), `BootExecute` lạ, và tệp `hosts` bị sửa để chặn tên miền cập nhật/diệt virus/ngân hàng.
@@ -76,7 +76,7 @@ Trang **Nâng cao** gom các lớp bảo vệ mới. Các thao tác ghi vào h�
 - **Dịch vụ canh gác và tự bảo vệ:** dịch vụ Windows `justAVWatchdog` (tùy chọn, cài từ trang **Nâng cao** hoặc `justAV.exe /service install`) chạy dưới tài khoản SYSTEM, khởi động trước khi đăng nhập, theo dõi từng phiên và khởi động lại `justAV.exe /minimized` nếu bị tắt; đồng thời phần user-mode tự khôi phục mục `HKCU\...\Run\justAV` nếu bị xóa.
 - **Quét tự động theo lịch:** mặc định bật, quét nhanh trong nền mỗi 24 giờ (chọn 6/12/24/72 giờ ở trang **Nâng cao**); kết quả đi qua đúng luồng cách ly và cảnh báo như quét thủ công.
 - **Mở rộng giải nén và macro Office:** giải nén TAR/CAB và (trên Windows 10/11 có `tar.exe`) 7z/RAR/ISO vào thư mục tạm có giới hạn thời gian/dung lượng rồi quét nội dung bên trong; kiểm tra macro VBA trong `.docm`, `.xlsm`, `.pptm` (và `.vba`/`.bas`) với các quy tắc `MACRO` (AutoOpen kèm `CreateObject`/`Shell`/tải từ mạng, lệnh phá hoại…).
-- **Windows Security Center:** đăng ký justAV vào WMI `root\SecurityCenter2` (`AntiVirusProduct`) để Windows Security Center có bản ghi justAV. Một số bản Windows chỉ hiển thị đầy đủ sản phẩm bảo mật bên thứ ba khi được Microsoft chứng nhận.
+- **Windows Security Center:** justAV không tự đăng ký vào Security Center nữa, vì chỉ sản phẩm được Microsoft chấp thuận mới được đăng ký. Nếu bản 3.0.x đã tạo bản ghi, trang **Nâng cao** hiện nút xóa bản ghi đó; gỡ cài đặt cũng tự xóa.
 
 Gỡ cài đặt sẽ gom việc gỡ dịch vụ, AMSI, hosts và Security Center vào một lần UAC (lệnh `justAV.exe /cleanup`).
 
@@ -86,7 +86,7 @@ Gỡ cài đặt sẽ gom việc gỡ dịch vụ, AMSI, hosts và Security Cent
 - Chạy ở user-mode: phản ứng sau khi tệp xuất hiện hoặc chương trình đã chạy (khoảng nửa giây trở lên), không chặn trước. Việc truy thủ phạm mã hóa tống tiền dựa vào Restart Manager + chữ ký số; lệnh phá hoại chạy xong dưới ~0,9 giây có thể lọt khỏi vòng dò. Muốn chặn trước ở mức nhân hệ điều hành thì cần Defender.
 - Quét bộ nhớ và quét hệ thống chạy user-mode, chỉ đọc được tiến trình cùng quyền (bỏ qua tiến trình bảo vệ), không phát hiện rootkit kernel; quét PE trong bộ nhớ chỉ là heuristic. Chặn web bằng hosts chỉ chặn theo tên miền đã biết (DNS), không quét nội dung HTTPS và không thay thế trình duyệt/nhà cung cấp DNS bảo mật.
 - Tệp trên 16 MB: so hash toàn bộ, chỉ kiểm tra dấu hiệu ở 16 MB đầu. 7z/RAR/ISO cần `tar.exe` (có sẵn từ Windows 10 1803); tệp nén có mật khẩu, định dạng lạ hoặc giải nén quá lâu/chứa quá nhiều tệp chỉ được quét một phần. Macro chỉ được chấm điểm heuristic, không chạy thử.
-- AMSI provider, dịch vụ canh gác và Security Center cần quyền quản trị và có thể bị chính sách công ty chặn; Security Center trên Windows 10/11 có thể yêu cầu sản phẩm được Microsoft chứng nhận để hiển thị trạng thái đầy đủ.
+- AMSI provider và dịch vụ canh gác cần quyền quản trị và có thể bị chính sách công ty chặn.
 - Không xử lý tệp trong thư mục Windows. Mã độc chạy cùng tài khoản hoặc có quyền quản trị có thể tắt ứng dụng.
 - Exe chưa có chữ ký số nên có thể bị SmartScreen cảnh báo.
 

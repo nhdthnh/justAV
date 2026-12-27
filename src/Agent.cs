@@ -44,7 +44,7 @@ namespace JustAV
                 return ServiceHost.Run();
             }
             if (cmd == "hosts") return WebGuard.Execute(args.Skip(1).ToArray());
-            if (cmd == "securitycenter" && args.Length >= 2) return SecurityCenter.Manage(args[1]);
+            if (cmd == "securitycenter" && args.Length >= 2 && args[1] == "unregister") return SecurityCenter.Unregister();
             if (cmd == "amsi" && args.Length >= 2) return AmsiAdmin.Manage(args[1]);
             if (cmd == "cleanup") return Cleanup.Execute();
             if (cmd == "install" || cmd == "uninstall")
@@ -511,9 +511,23 @@ namespace JustAV
                 catch (UnauthorizedAccessException) { if (n == AmsiAdmin.DllName) AmsiAdmin.DeleteOnReboot(f); else throw; }
             }
             if (!Installed) { if (File.Exists(Exe)) File.Delete(Exe); if (Directory.Exists(Dir)) Directory.Delete(Dir); return; }
-            // exe không tự xóa được khi đang chạy: nhờ cmd xóa sau vài giây.
-            Process.Start(new ProcessStartInfo("cmd.exe", "/d /c ping -n 4 127.0.0.1 >nul & del \"" + Exe + "\" & rd \"" + Dir + "\"")
-            { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() });
+            RemoveRunningExe(Exe, Dir);
+        }
+
+        /// <summary>
+        /// Exe đang chạy không xóa được nhưng đổi chỗ được: chuyển sang thư mục tạm (Windows dọn sau) rồi xóa thư mục cài đặt.
+        /// Không nhờ cmd/ping xóa hộ vì đó là kiểu tự xóa của mã độc, dễ bị antivirus báo nhầm.
+        /// </summary>
+        public static void RemoveRunningExe(string exe, string dir)
+        {
+            try
+            {
+                Environment.CurrentDirectory = Path.GetTempPath(); // thư mục hiện hành thì không xóa được
+                File.Move(exe, Path.Combine(Path.GetTempPath(), "justAV-removed-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp"));
+                Directory.Delete(dir);
+            }
+            catch (IOException) { } // còn tệp khác trong thư mục (DLL AMSI chờ khởi động lại): để nguyên
+            catch (UnauthorizedAccessException) { }
         }
     }
 }

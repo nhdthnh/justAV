@@ -137,7 +137,7 @@ namespace JustAV
             try { if (AmsiAdmin.IsInstalled()) AmsiAdmin.Manage("uninstall"); } catch (Exception) { }
             try { if (ServiceHost.IsInstalled()) ServiceHost.Manage("uninstall"); } catch (Exception) { }
             try { if (WebGuard.IsApplied()) WebGuard.Execute(new[] { "clear" }); } catch (Exception) { }
-            try { if (SecurityCenter.IsRegistered()) SecurityCenter.Manage("unregister"); } catch (Exception) { }
+            try { if (SecurityCenter.IsRegistered()) SecurityCenter.Unregister(); } catch (Exception) { }
             return 0;
         }
     }

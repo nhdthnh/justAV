@@ -52,10 +52,10 @@ namespace JustAV.Amsi
                     var list = new List<Rule>();
                     try
                     {
-                        using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("rules.txt"))
+                        using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("rules.b64"))
                         using (var r = new StreamReader(s))
                         {
-                            foreach (string raw in r.ReadToEnd().Split('\n'))
+                            foreach (string raw in Encoding.UTF8.GetString(Convert.FromBase64String(r.ReadToEnd())).Split('\n'))
                             {
                                 string line = raw.Trim();
                                 if (line.Length == 0 || line[0] == '#') continue;
