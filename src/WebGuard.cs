@@ -19,7 +19,11 @@ namespace JustAV
     /// </summary>
     public static class WebGuard
     {
-        public const string DefaultUrl = "https://urlhaus.abuse.ch/downloads/hostfile/";
+        // abuse.ch đã ngừng tải không cần khóa từ 21/10/2026. Khi người dùng có khóa abuse.ch, justAV dùng nguồn
+        // xuất chính thức của URLhaus; nếu chưa có khóa thì dùng bản lọc hosts URLhaus công khai (malware-filter).
+        public const string OfficialUrl = "https://urlhaus-api.abuse.ch/v2/files/exports/{KEY}/hostfile.txt";
+        public const string KeylessUrl = "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt";
+        public const string DefaultUrl = KeylessUrl;
         public const string StartMarker = "# justAV blocklist begin";
         public const string EndMarker = "# justAV blocklist end";
         const int MaxDomains = 30000;
@@ -100,10 +104,59 @@ namespace JustAV
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Các địa chỉ sẽ thử theo thứ tự. Không đặt URL riêng: dùng nguồn chính thức nếu có khóa abuse.ch,
+        /// rồi luôn có nguồn công khai dự phòng. URL riêng có thể chứa {KEY}.
+        /// </summary>
+        public static List<string> UrlCandidates(string customUrl, string authKey)
+        {
+            string key = (authKey ?? "").Trim();
+            var urls = new List<string>();
+            if (!string.IsNullOrEmpty(customUrl) && customUrl.Trim().Length > 0)
+            {
+                string custom = customUrl.Trim();
+                if (custom.Contains("{KEY}"))
+                {
+                    if (key.Length == 0) throw new InvalidDataException(L.T("Danh sách chặn cần khóa abuse.ch. Hãy nhập khóa cập nhật trước.", "This blocklist needs an abuse.ch key. Enter your update key first."));
+                    custom = custom.Replace("{KEY}", Uri.EscapeDataString(key));
+                }
+                urls.Add(custom);
+                return urls;
+            }
+            if (key.Length > 0) urls.Add(OfficialUrl.Replace("{KEY}", Uri.EscapeDataString(key)));
+            urls.Add(KeylessUrl);
+            return urls;
+        }
+
         /// <summary>Tải danh sách từ mạng, chỉ giữ tên miền hợp lệ, lưu vào tệp đệm. Trả về số tên miền.</summary>
         public static int Download(string url, string cacheFile)
         {
             if (string.IsNullOrEmpty(url)) url = DefaultUrl;
+            if (url.Contains("{KEY}")) throw new InvalidDataException(L.T("Danh sách chặn cần khóa abuse.ch. Hãy nhập khóa cập nhật trước.", "This blocklist needs an abuse.ch key. Enter your update key first."));
+            return DownloadCore(url, cacheFile);
+        }
+
+        /// <summary>Tải theo khóa abuse.ch: ưu tiên nguồn chính thức, tự dự phòng nguồn công khai nếu lỗi.</summary>
+        public static int Download(string url, string cacheFile, string authKey)
+        {
+            List<string> urls = UrlCandidates(url, authKey);
+            Exception first = null;
+            foreach (string u in urls)
+            {
+                try { return DownloadCore(u, cacheFile); }
+                catch (Exception ex)
+                {
+                    bool expected = ex is WebException || ex is IOException || ex is InvalidDataException || ex is UriFormatException;
+                    if (!expected) throw;
+                    if (first == null) first = ex;
+                }
+            }
+            if (first != null) throw first;
+            throw new InvalidDataException(L.T("Không có địa chỉ danh sách chặn.", "No blocklist address available."));
+        }
+
+        static int DownloadCore(string url, string cacheFile)
+        {
             var uri = new Uri(url);
             if (uri.Scheme != "https" && uri.Scheme != "http") throw new InvalidDataException(L.T("Địa chỉ danh sách chặn không hợp lệ.", "Invalid blocklist address."));
             try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch (Exception) { }
@@ -208,7 +261,7 @@ namespace JustAV
         public int Refresh()
         {
             string url = core.Get("webUrl", "");
-            int n = WebGuard.Download(url, WebGuard.CacheFile(core.DataDir));
+            int n = WebGuard.Download(url, WebGuard.CacheFile(core.DataDir), core.Key);
             LastCount = n;
             core.Set("webBlockUpdated", DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
             core.Log(L.T("Chặn web", "Web block"), L.T("Đã tải danh sách chặn: ", "Downloaded blocklist: ") + n.ToString("N0") + L.T(" tên miền", " domains"));

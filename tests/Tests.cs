@@ -443,6 +443,16 @@ namespace JustAV
             string rebuilt = WebGuard.BuildHosts(built, new[] { "c.example.com" });
             Check("chặn web: cập nhật lại không nhân bản đoạn cũ", rebuilt.IndexOf(WebGuard.StartMarker) == rebuilt.LastIndexOf(WebGuard.StartMarker) && rebuilt.Contains("0.0.0.0 c.example.com") && !rebuilt.Contains("a.example.com") && rebuilt.Contains("127.0.0.1 localhost"));
             Check("chặn web: gỡ sạch đoạn của justAV", WebGuard.StripHosts(built).Trim() == "127.0.0.1 localhost");
+            var noKey = WebGuard.UrlCandidates("", "");
+            Check("chặn web: chưa có khóa thì dùng nguồn công khai", noKey.Count == 1 && noKey[0] == WebGuard.KeylessUrl);
+            var withKey = WebGuard.UrlCandidates("", "K+1");
+            Check("chặn web: có khóa thì ưu tiên nguồn URLhaus chính thức và có dự phòng", withKey.Count == 2 && withKey[0] == WebGuard.OfficialUrl.Replace("{KEY}", Uri.EscapeDataString("K+1")) && withKey[1] == WebGuard.KeylessUrl);
+            var custom = WebGuard.UrlCandidates("https://example.test/{KEY}/hosts", "abc");
+            Check("chặn web: URL riêng thay {KEY}", custom.Count == 1 && custom[0] == "https://example.test/abc/hosts");
+            bool needKey = false;
+            try { WebGuard.UrlCandidates("https://example.test/{KEY}/hosts", ""); }
+            catch (System.IO.InvalidDataException) { needKey = true; }
+            Check("chặn web: URL cần khóa báo lỗi khi chưa có khóa", needKey);
         }
 
         static void SystemScanTests(Engine e)

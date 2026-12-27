@@ -239,7 +239,7 @@ namespace JustAV
             schedLast = Note("", 26);
 
             webState = Note("", 44);
-            webAuto = new CheckBox { Text = L.T("Tự động tải danh sách chặn web mới mỗi 12 giờ (URLhaus)", "Automatically download a fresh web blocklist every 12 hours (URLhaus)"), Height = 30, Checked = core.Get("webAuto", "0") == "1" };
+            webAuto = new CheckBox { Text = L.T("Tự động tải danh sách chặn web mới mỗi 12 giờ", "Automatically download a fresh web blocklist every 12 hours"), Height = 30, Checked = core.Get("webAuto", "0") == "1" };
             webAuto.CheckedChanged += (s, e) => core.Set("webAuto", webAuto.Checked ? "1" : "0");
             var webRow = Row(Btn(L.T("Cập nhật danh sách chặn web", "Update web blocklist"), false, UpdateWebList),
                 Btn(L.T("Bật chặn web (hosts, UAC)", "Enable web blocking (hosts, UAC)"), false, () => ApplyWeb(true)),
@@ -263,7 +263,8 @@ namespace JustAV
                 new Label { Text = L.T("Quét định kỳ", "Scheduled scans"), Height = 26, Font = new Font("Segoe UI Semibold", 10.5f) },
                 Row(schedScan, schedHours), schedLast, Gap(6),
                 new Label { Text = L.T("Chặn web độc hại / lừa đảo (DNS qua tệp hosts)", "Block malicious / phishing websites (DNS via the hosts file)"), Height = 26, Font = new Font("Segoe UI Semibold", 10.5f) },
-                webState, webRow, webAuto, Gap(6),
+                webState, webRow, webAuto,
+                Note(L.T("Danh sách lấy từ URLhaus. Nếu đã nhập khóa abuse.ch ở trang Tổng quan, justAV dùng nguồn xuất chính thức; nếu chưa có khóa, dùng bản lọc URLhaus công khai (malware-filter).", "The list comes from URLhaus. If you entered an abuse.ch key on the Overview page, justAV uses the official export; otherwise it uses the public URLhaus filter (malware-filter)."), 44), Gap(6),
                 new Label { Text = L.T("Bảo vệ hệ thống", "System protection"), Height = 26, Font = new Font("Segoe UI Semibold", 10.5f) },
                 selfProtect, secRow, amsiRow, wscRow,
                 Note(L.T("Dịch vụ canh gác và AMSI cần quyền quản trị và sẽ hỏi UAC. Dịch vụ canh gác chạy trước khi đăng nhập và khởi động lại justAV nếu bị tắt. AMSI chặn script PowerShell/VBScript/JScript độc hại trước khi chúng chạy. Windows Security Center có thể cần sản phẩm được Microsoft chứng nhận để hiển thị đầy đủ.", "The watchdog service and AMSI need administrator rights and will ask for UAC. The watchdog service starts before sign-in and restarts justAV if it is stopped. AMSI blocks malicious PowerShell/VBScript/JScript before they run. Windows Security Center may require Microsoft-certified products to show status fully."), 70));
