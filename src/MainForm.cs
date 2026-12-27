@@ -39,7 +39,7 @@ namespace JustAV
         CheckBox schedScan, webAuto, selfProtect;
         ComboBox schedHours;
         Label schedLast, webState, svcState, amsiState, wscState;
-        Button btnService, btnAmsi;
+        Button btnService, btnSvcStart, btnAmsi;
         bool webBusy, advBusy;
         ListView webList;
         TextBox webSearch;
@@ -252,11 +252,12 @@ namespace JustAV
             webRow.WrapContents = true;
 
             btnService = Btn("", false, ToggleService);
+            btnSvcStart = Btn(L.T("Bật lại dịch vụ (UAC)", "Start service (UAC)"), true, StartService);
             btnAmsi = Btn("", false, ToggleAmsi);
             svcState = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(10, 10, 0, 0) };
             amsiState = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(10, 10, 0, 0) };
             wscState = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(10, 10, 0, 0) };
-            var secRow = Row(btnService, svcState);
+            var secRow = Row(btnService, btnSvcStart, svcState);
             var amsiRow = Row(btnAmsi, amsiState);
             var wscRow = Row(Btn(L.T("Đăng ký Security Center", "Register with Security Center"), false, () => WscManage(true)),
                 Btn(L.T("Hủy đăng ký", "Unregister"), false, () => WscManage(false)), wscState);
@@ -338,8 +339,12 @@ namespace JustAV
             webState.Text = L.T("Danh sách đệm: ", "Cached list: ") + n.ToString("N0") + L.T(" tên miền", " domains")
                 + (updated.Length > 0 ? L.T(" • Cập nhật: ", " • Updated: ") + updated : "")
                 + L.T(" • Tệp hosts: ", " • Hosts file: ") + (WebGuard.IsApplied() ? L.T("ĐANG CHẶN", "BLOCKING") : L.T("chưa chặn", "not applied"));
-            bool svc = ServiceHost.IsInstalled(), amsi = AmsiAdmin.IsInstalled(), wsc = SecurityCenter.IsRegistered();
-            svcState.Text = svc ? L.T("đã cài — chạy trước khi đăng nhập, tự khởi động lại khi bị tắt", "installed — starts before sign-in, restarts justAV if stopped") : L.T("chưa cài", "not installed");
+            bool svc = ServiceHost.IsInstalled(), svcOn = svc && ServiceHost.IsRunning(), amsi = AmsiAdmin.IsInstalled(), wsc = SecurityCenter.IsRegistered();
+            svcState.Text = !svc ? L.T("chưa cài", "not installed")
+                : svcOn ? L.T("đang chạy — tự khởi động lại justAV khi bị tắt", "running — restarts justAV if it is stopped")
+                : L.T("ĐANG DỪNG — không tự mở lại justAV", "STOPPED — justAV is not restarted");
+            svcState.ForeColor = svc && !svcOn ? Theme.Warn : Theme.Muted;
+            btnSvcStart.Visible = svc && !svcOn;
             btnService.Text = svc ? L.T("Gỡ dịch vụ canh gác (UAC)", "Remove watchdog service (UAC)") : L.T("Cài dịch vụ canh gác (UAC)", "Install watchdog service (UAC)");
             amsiState.Text = amsi ? L.T("đã bật — chặn script độc hại trước khi chạy", "enabled — blocks malicious scripts before they run") : L.T("chưa bật", "not enabled");
             btnAmsi.Text = amsi ? L.T("Tắt AMSI (UAC)", "Disable AMSI (UAC)") : L.T("Bật AMSI (UAC)", "Enable AMSI (UAC)");
@@ -426,6 +431,12 @@ namespace JustAV
             bool install = !ServiceHost.IsInstalled();
             RunPrivileged(L.T("Dịch vụ canh gác", "Watchdog service"), () => ServiceHost.Manage(install ? "install" : "uninstall"),
                 install ? L.T("Đã cài và chạy dịch vụ canh gác justAV", "Installed and started the justAV watchdog service") : L.T("Đã gỡ dịch vụ canh gác", "Removed the watchdog service"));
+        }
+
+        void StartService()
+        {
+            RunPrivileged(L.T("Dịch vụ canh gác", "Watchdog service"), () => ServiceHost.Manage("start"),
+                L.T("Đã bật lại dịch vụ canh gác justAV", "Started the justAV watchdog service"));
         }
 
         void ToggleAmsi()

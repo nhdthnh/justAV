@@ -93,6 +93,10 @@ namespace JustAV
         [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         static extern bool CreateProcessAsUser(IntPtr token, string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, int flags, IntPtr env, string dir, ref StartupInfo si, out ProcessInfo pi);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr OpenSCManager(string machine, string db, int access);
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr OpenService(IntPtr scm, string name, int access);
+        [DllImport("advapi32.dll", SetLastError = true)] static extern bool QueryServiceStatus(IntPtr service, out ServiceStatus status);
+        [DllImport("advapi32.dll")] static extern bool CloseServiceHandle(IntPtr h);
 
         static readonly ManualResetEvent StopEvent = new ManualResetEvent(false);
         static ServiceMainDelegate mainDelegate;
@@ -111,6 +115,24 @@ namespace JustAV
         {
             try { using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + Name)) return k != null; }
             catch (Exception) { return false; }
+        }
+
+        /// <summary>Dịch vụ canh gác đang chạy (hoặc đang khởi động). Đã cài chưa chắc đã chạy.</summary>
+        public static bool IsRunning() { return IsRunning(Name); }
+
+        /// <summary>Hỏi SCM trạng thái dịch vụ, không cần quyền quản trị.</summary>
+        public static bool IsRunning(string service)
+        {
+            IntPtr scm = OpenSCManager(null, null, 0x0001); // SC_MANAGER_CONNECT
+            if (scm == IntPtr.Zero) return false;
+            try
+            {
+                IntPtr h = OpenService(scm, service, 0x0004); // SERVICE_QUERY_STATUS
+                if (h == IntPtr.Zero) return false;
+                try { ServiceStatus st; return QueryServiceStatus(h, out st) && (st.state == 4 || st.state == 2); } // RUNNING, START_PENDING
+                finally { CloseServiceHandle(h); }
+            }
+            finally { CloseServiceHandle(scm); }
         }
 
         static void Log(string s)
@@ -243,6 +265,7 @@ namespace JustAV
                 Sc("failure " + Name + " reset= 0 actions= restart/5000/restart/5000/restart/5000");
                 return Sc("start " + Name);
             }
+            if (action == "start") return IsRunning() ? 0 : Sc("start " + Name);
             if (action == "uninstall")
             {
                 if (!IsInstalled()) return 0;

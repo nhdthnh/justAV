@@ -475,6 +475,8 @@ namespace JustAV
             Check("hệ thống: tách đường dẫn từ lệnh tự khởi động", paths.Contains("C:\\Program Files\\App\\a.exe"));
             var autos = SystemScan.Autostart();
             Check("hệ thống: đọc được danh sách tự khởi động", autos != null);
+            Check("dịch vụ: nhận ra dịch vụ đang chạy", ServiceHost.IsRunning("EventLog"));
+            Check("dịch vụ: dịch vụ không tồn tại thì không chạy", !ServiceHost.IsRunning("justAVKhongTonTai"));
             long now = DateTime.UtcNow.Ticks;
             Check("lịch quét: chưa từng quét thì đến hạn", Scheduler.IsDue("", now, 24));
             Check("lịch quét: mới quét 1 giờ trước thì chưa đến hạn", !Scheduler.IsDue((now - TimeSpan.FromHours(1).Ticks).ToString(), now, 24));

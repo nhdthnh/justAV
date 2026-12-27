@@ -21,7 +21,7 @@ namespace JustAV
     static class Program
     {
         /// <summary>Phiên bản ứng dụng (Major.Minor.Build). Tag release trên GitHub phải là "v" + Version.</summary>
-        public const string Version = "3.0.3";
+        public const string Version = "3.0.4";
         const string ShowName = "justAV.Show", ExitName = "justAV.Exit", MutexName = "justAV.SingleInstance";
         public static string DefaultData
         { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "justAV"); } }
@@ -40,7 +40,7 @@ namespace JustAV
             // Các chế độ chạy nền với quyền quản trị (do chính justAV khởi động lại qua UAC, hoặc dịch vụ do SCM chạy).
             if (cmd == "service")
             {
-                if (args.Length >= 2 && (args[1] == "install" || args[1] == "uninstall")) return ServiceHost.Manage(args[1]);
+                if (args.Length >= 2 && (args[1] == "install" || args[1] == "uninstall" || args[1] == "start")) return ServiceHost.Manage(args[1]);
                 return ServiceHost.Run();
             }
             if (cmd == "hosts") return WebGuard.Execute(args.Skip(1).ToArray());
