@@ -206,7 +206,7 @@ namespace JustAV
                 var lv = c as ListView;
                 if (lv != null)
                 {
-                    foreach (ListViewItem i in lv.Items) i.ForeColor = from == null ? i.ForeColor : MapFore(i.ForeColor, from);
+                    if (!lv.VirtualMode) foreach (ListViewItem i in lv.Items) i.ForeColor = from == null ? i.ForeColor : MapFore(i.ForeColor, from);
                     if (lv.IsHandleCreated) ListTheme(lv);
                     lv.Invalidate();
                 }

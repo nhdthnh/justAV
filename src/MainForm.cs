@@ -14,7 +14,7 @@ namespace JustAV
     public class MainForm : Form
     {
         const long EnoughHashes = 10000;
-        public const int FirewallPage = 3, AdvancedPage = 5;
+        public const int FirewallPage = 3, AdvancedPage = 5, WebPage = 6;
         readonly Core core;
         ScanJob job;
         int threats;
@@ -41,6 +41,11 @@ namespace JustAV
         Label schedLast, webState, svcState, amsiState, wscState;
         Button btnService, btnAmsi;
         bool webBusy, advBusy;
+        ListView webList;
+        TextBox webSearch;
+        ComboBox webFilter;
+        Label webListState;
+        List<WebGuard.Entry> webAll = new List<WebGuard.Entry>(), webShown = new List<WebGuard.Entry>();
 
         /// <summary>Agent đang thoát: đóng thật, kể cả khi đang quét.</summary>
         public bool Exiting;
@@ -105,7 +110,7 @@ namespace JustAV
             var main = new Panel { Dock = DockStyle.Fill, Padding = new Padding(28, 22, 28, 22) };
             var side = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Side };
             Controls.Add(main); Controls.Add(side);
-            string[] names = { L.T("Tổng quan", "Overview"), L.T("Quét", "Scan"), L.T("Cách ly", "Quarantine"), L.T("Tường lửa", "Firewall"), L.T("Nhật ký", "Log"), L.T("Nâng cao", "Advanced") };
+            string[] names = { L.T("Tổng quan", "Overview"), L.T("Quét", "Scan"), L.T("Cách ly", "Quarantine"), L.T("Tường lửa", "Firewall"), L.T("Nhật ký", "Log"), L.T("Nâng cao", "Advanced"), L.T("Web bị chặn", "Blocked websites") };
             for (int i = names.Length - 1; i >= 0; i--)
             {
                 int n = i;
@@ -131,7 +136,7 @@ namespace JustAV
                 L.Set(core, !L.En);
             };
             side.Controls.Add(langBtn); side.Controls.Add(themeBtn); side.Controls.Add(author);
-            foreach (var p in new[] { Overview(), ScanPage(), QuarantinePage(), FirewallPanel(), LogPage(), AdvancedPanel() })
+            foreach (var p in new[] { Overview(), ScanPage(), QuarantinePage(), FirewallPanel(), LogPage(), AdvancedPanel(), WebListPanel() })
             { p.Dock = DockStyle.Fill; main.Controls.Add(p); pages.Add(p); }
             ShowPage(0);
             Theme.Apply(this);
@@ -263,13 +268,60 @@ namespace JustAV
                 new Label { Text = L.T("Quét định kỳ", "Scheduled scans"), Height = 26, Font = new Font("Segoe UI Semibold", 10.5f) },
                 Row(schedScan, schedHours), schedLast, Gap(6),
                 new Label { Text = L.T("Chặn web độc hại / lừa đảo (DNS qua tệp hosts)", "Block malicious / phishing websites (DNS via the hosts file)"), Height = 26, Font = new Font("Segoe UI Semibold", 10.5f) },
-                webState, webRow, webAuto,
+                webState, webRow, Row(Btn(L.T("Xem danh sách web bị chặn", "View blocked websites"), true, () => ShowPage(WebPage))), webAuto,
                 Note(L.T("Danh sách lấy từ URLhaus. Nếu đã nhập khóa abuse.ch ở trang Tổng quan, justAV dùng nguồn xuất chính thức; nếu chưa có khóa, dùng bản lọc URLhaus công khai (malware-filter).", "The list comes from URLhaus. If you entered an abuse.ch key on the Overview page, justAV uses the official export; otherwise it uses the public URLhaus filter (malware-filter)."), 44), Gap(6),
                 new Label { Text = L.T("Bảo vệ hệ thống", "System protection"), Height = 26, Font = new Font("Segoe UI Semibold", 10.5f) },
                 selfProtect, secRow, amsiRow, wscRow,
                 Note(L.T("Dịch vụ canh gác và AMSI cần quyền quản trị và sẽ hỏi UAC. Dịch vụ canh gác chạy trước khi đăng nhập và khởi động lại justAV nếu bị tắt. AMSI chặn script PowerShell/VBScript/JScript độc hại trước khi chúng chạy. Windows Security Center có thể cần sản phẩm được Microsoft chứng nhận để hiển thị đầy đủ.", "The watchdog service and AMSI need administrator rights and will ask for UAC. The watchdog service starts before sign-in and restarts justAV if it is stopped. AMSI blocks malicious PowerShell/VBScript/JScript before they run. Windows Security Center may require Microsoft-certified products to show status fully."), 70));
             p.AutoScroll = true;
             return p;
+        }
+
+        Panel WebListPanel()
+        {
+            webListState = Note("", 48);
+            webFilter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 170, Margin = new Padding(0, 4, 10, 0) };
+            webFilter.Items.AddRange(new object[] { L.T("Tất cả", "All"), L.T("Đang chặn", "Blocking"), L.T("Chưa áp dụng", "Not applied yet") });
+            webFilter.SelectedIndex = 0;
+            webFilter.SelectedIndexChanged += (s, e) => FilterWebList();
+            webSearch = new TextBox { Width = 260, Margin = new Padding(0, 5, 10, 0) };
+            webSearch.TextChanged += (s, e) => FilterWebList();
+            webList = Table(false, new[] { L.T("STT", "No."), L.T("Tên miền", "Domain"), L.T("Trạng thái", "Status") }, new[] { 10, 62, 28 });
+            // Danh sách có thể tới hàng chục nghìn dòng: chế độ ảo chỉ tạo các dòng đang nhìn thấy.
+            webList.VirtualMode = true;
+            webList.RetrieveVirtualItem += (s, e) =>
+            {
+                var d = webShown[e.ItemIndex];
+                e.Item = new ListViewItem(new[] { (e.ItemIndex + 1).ToString("N0"), d.Name, d.Blocking ? L.T("Đang chặn", "Blocking") : L.T("Chưa áp dụng", "Not applied yet") });
+            };
+            return Stack(true, Title(L.T("Web bị chặn", "Blocked websites")), webListState,
+                Row(webFilter, new Label { Text = L.T("Tìm:", "Find:"), AutoSize = true, Margin = new Padding(0, 9, 4, 0) }, webSearch, Btn(L.T("Làm mới", "Refresh"), false, LoadWebList)), webList);
+        }
+
+        void LoadWebList()
+        {
+            string err = null;
+            try { webAll = WebGuard.LoadEntries(WebGuard.CacheFile(core.DataDir)); }
+            catch (IOException ex) { err = ex.Message; }
+            catch (UnauthorizedAccessException ex) { err = ex.Message; }
+            FilterWebList();
+            if (err != null) webListState.Text = L.T("Không đọc được danh sách chặn: ", "Could not read the blocklist: ") + err;
+        }
+
+        void FilterWebList()
+        {
+            string q = webSearch.Text.Trim();
+            int f = webFilter.SelectedIndex;
+            webShown = webAll.Where(d => (f == 0 || d.Blocking == (f == 1)) && d.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            if (webShown.Count > 0 && webList.VirtualListSize > 0) webList.EnsureVisible(0);
+            webList.SelectedIndices.Clear();
+            webList.VirtualListSize = webShown.Count;
+            webList.Invalidate();
+            int on = webAll.Count(d => d.Blocking), off = webAll.Count - on;
+            webListState.Text = webAll.Count == 0
+                ? L.T("Chưa có danh sách chặn. Vào trang Nâng cao, bấm “Cập nhật danh sách chặn web”.", "No blocklist yet. On the Advanced page, click “Update web blocklist”.")
+                : L.T("Đang chặn: ", "Blocking: ") + on.ToString("N0") + L.T(" • Chưa áp dụng: ", " • Not applied yet: ") + off.ToString("N0") + L.T(" • Đang hiện: ", " • Showing: ") + webShown.Count.ToString("N0")
+                    + (off > 0 ? L.T("\nĐể chặn cả mục chưa áp dụng, bấm “Bật chặn web” ở trang Nâng cao.", "\nTo block the entries not applied yet, click “Enable web blocking” on the Advanced page.") : "");
         }
 
         void RefreshAdvanced()
@@ -694,6 +746,7 @@ namespace JustAV
             }
             if (n == FirewallPage) { fwShown = fwChangesShown = -1; if (fwRules != null) RefreshFirewall(); }
             if (n == AdvancedPage) RefreshAdvanced();
+            if (n == WebPage) LoadWebList();
         }
 
         // ---------- Trạng thái ----------

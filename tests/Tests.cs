@@ -443,6 +443,12 @@ namespace JustAV
             string rebuilt = WebGuard.BuildHosts(built, new[] { "c.example.com" });
             Check("chặn web: cập nhật lại không nhân bản đoạn cũ", rebuilt.IndexOf(WebGuard.StartMarker) == rebuilt.LastIndexOf(WebGuard.StartMarker) && rebuilt.Contains("0.0.0.0 c.example.com") && !rebuilt.Contains("a.example.com") && rebuilt.Contains("127.0.0.1 localhost"));
             Check("chặn web: gỡ sạch đoạn của justAV", WebGuard.StripHosts(built).Trim() == "127.0.0.1 localhost");
+            var applied = WebGuard.AppliedDomains("127.0.0.1 localhost\n0.0.0.0 rieng.example.com\n" + built);
+            Check("chặn web: chỉ đọc tên miền trong đoạn của justAV", applied.Count == 2 && applied[0] == "a.example.com" && applied[1] == "b.example.com");
+            Check("chặn web: hosts không có đoạn justAV thì chưa chặn gì", WebGuard.AppliedDomains("0.0.0.0 rieng.example.com\n").Count == 0 && WebGuard.AppliedDomains(null).Count == 0);
+            var merged = WebGuard.Merge(new[] { "c.example.com", "a.example.com" }, new[] { "b.example.com", "A.example.com" });
+            Check("chặn web: gộp danh sách, xếp theo tên, phân biệt đang chặn / chưa áp dụng",
+                string.Join(",", merged.Select(d => d.Name + ":" + d.Blocking)) == "a.example.com:True,b.example.com:True,c.example.com:False");
             var noKey = WebGuard.UrlCandidates("", "");
             Check("chặn web: chưa có khóa thì dùng nguồn công khai", noKey.Count == 1 && noKey[0] == WebGuard.KeylessUrl);
             var withKey = WebGuard.UrlCandidates("", "K+1");
@@ -534,7 +540,17 @@ namespace JustAV
                     var until = DateTime.Now.AddSeconds(3);
                     while (DateTime.Now < until) { Application.DoEvents(); Thread.Sleep(20); }
                     Check("giao diện hiển thị 2 phát hiện", ((ListView)typeof(MainForm).GetField("found", bf).GetValue(form)).Items.Count == 2);
-                    for (int i = 0; i < 6; i++) { form.ShowPage(i); Shot(form, "page" + i); }
+                    File.WriteAllLines(WebGuard.CacheFile(data), Enumerable.Range(0, 5000).Select(i => "xau" + i.ToString("0000") + ".example.test"));
+                    for (int i = 0; i < 7; i++) { form.ShowPage(i); Shot(form, "page" + i); }
+                    var web = (ListView)typeof(MainForm).GetField("webList", bf).GetValue(form);
+                    int all = web.VirtualListSize;
+                    Check("web bị chặn: hiện toàn bộ danh sách [" + all + "]", all >= 5000);
+                    ((TextBox)typeof(MainForm).GetField("webSearch", bf).GetValue(form)).Text = "XAU0042";
+                    Check("web bị chặn: tìm kiếm không phân biệt hoa thường", web.VirtualListSize == 1 && web.Items[0].SubItems[1].Text == "xau0042.example.test");
+                    Shot(form, "page6-search");
+                    bool dark = Theme.Dark;
+                    Theme.Set(!dark); Shot(form, "page6-theme"); Theme.Set(dark);
+                    Check("web bị chặn: đổi giao diện sáng/tối không lỗi", web.VirtualListSize == 1);
                     form.Close();
                 }
                 var r = core.Engine.ScanFile(a); var f1 = new Finding { Result = r, Item = core.Quarantine.Add(r) };

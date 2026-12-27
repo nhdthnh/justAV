@@ -69,6 +69,43 @@ namespace JustAV
             return list;
         }
 
+        /// <summary>Một tên miền trong danh sách chặn. Blocking: đã nằm trong tệp hosts (đang chặn thật), ngược lại mới chỉ được tải về.</summary>
+        public struct Entry
+        {
+            public string Name;
+            public bool Blocking;
+        }
+
+        /// <summary>Các tên miền trong đoạn do justAV chèn vào hosts (bỏ qua dòng người dùng tự thêm).</summary>
+        public static List<string> AppliedDomains(string hostsText)
+        {
+            var sb = new StringBuilder();
+            bool inside = false;
+            foreach (string raw in (hostsText ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+            {
+                string t = raw.Trim();
+                if (t.Equals(StartMarker, StringComparison.OrdinalIgnoreCase)) { inside = true; continue; }
+                if (t.Equals(EndMarker, StringComparison.OrdinalIgnoreCase)) { inside = false; continue; }
+                if (inside) sb.Append(raw).Append('\n');
+            }
+            return ParseHosts(sb.ToString());
+        }
+
+        /// <summary>Gộp danh sách đã tải và danh sách đang chặn, không trùng, xếp theo tên.</summary>
+        public static List<Entry> Merge(IEnumerable<string> cached, IEnumerable<string> applied)
+        {
+            var blocking = new HashSet<string>(applied, StringComparer.OrdinalIgnoreCase);
+            return blocking.Concat(cached).Select(d => d.ToLowerInvariant()).Distinct().OrderBy(d => d, StringComparer.Ordinal)
+                .Select(d => new Entry { Name = d, Blocking = blocking.Contains(d) }).ToList();
+        }
+
+        /// <summary>Đọc toàn bộ danh sách chặn hiện có trên máy (tệp đệm + tệp hosts).</summary>
+        public static List<Entry> LoadEntries(string cacheFile)
+        {
+            return Merge(ParseHosts(File.Exists(cacheFile) ? File.ReadAllText(cacheFile) : ""),
+                AppliedDomains(File.Exists(HostsFile) ? File.ReadAllText(HostsFile) : ""));
+        }
+
         /// <summary>Gỡ đoạn chặn do justAV chèn, giữ nguyên phần hosts còn lại.</summary>
         public static string StripHosts(string existing)
         {
