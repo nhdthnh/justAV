@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -18,6 +19,7 @@ namespace JustAV
         public string Path, Threat = "", Detail = "", Sha256 = "";
         public Level Level = Level.Clean;
         public bool Partial; // tệp quá lớn / nén có mật khẩu: không đọc được toàn bộ nội dung
+        public bool NoFile; // phát hiện không gắn với một tệp (bộ nhớ, registry, hosts): không thể cách ly như tệp
     }
 
     /// <summary>Hash → chữ ký → AMSI (Defender) → giải nén ZIP → heuristic.</summary>
@@ -33,9 +35,9 @@ namespace JustAV
         public static readonly string TestMarker = string.Join("-", new[] { "LACHAN", "ANTIVIRUS", "TEST", "FILE" });
 
         static readonly HashSet<string> ExecExt = Set(".exe .scr .com .pif .cpl .dll .sys .msi");
-        static readonly HashSet<string> ScriptExt = Set(".ps1 .psm1 .bat .cmd .vbs .vbe .js .jse .wsf .wsh .hta");
-        static readonly HashSet<string> LureExt = Set(".pdf .doc .docx .xls .xlsx .ppt .pptx .txt .rtf .jpg .jpeg .png .gif .mp3 .mp4 .zip .rar .csv .html");
-        static readonly HashSet<string> ContainerExt = Set(".zip .rar .7z .iso .img .jar .lnk .docm .xlsm .pptm .doc .xls .one");
+        static readonly HashSet<string> ScriptExt = Set(".ps1 .psm1 .psd1 .ps1xml .bat .cmd .vbs .vbe .js .jse .wsf .wsh .hta .reg .inf .sct");
+        static readonly HashSet<string> LureExt = Set(".pdf .doc .docx .docm .xls .xlsx .xlsm .ppt .pptx .pptm .txt .rtf .jpg .jpeg .png .gif .mp3 .mp4 .zip .rar .csv .html .lnk .url .chm");
+        static readonly HashSet<string> ContainerExt = Set(".zip .rar .7z .iso .img .jar .tar .cab .lnk .docm .xlsm .pptm .doc .xls .one");
         static readonly string WinDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
 
         class Rule { public string Kind, Name; public int Score; public Regex[] Rx; public byte[][][] Bytes; }
@@ -97,7 +99,7 @@ namespace JustAV
                 string[] p = line.Split(new[] { '|' }, 4);
                 string[] pats = p[3].Split(new[] { "&&" }, StringSplitOptions.None);
                 var r = new Rule { Kind = p[0], Score = int.Parse(p[1]), Name = p[2] };
-                if (r.Kind == "SCRIPT")
+                if (r.Kind == "SCRIPT" || r.Kind == "MACRO")
                     r.Rx = pats.Select(x => new Regex(x, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1))).ToArray();
                 else r.Bytes = pats.Select(x => Encode(x.StartsWith("b64:") ? Encoding.ASCII.GetString(Convert.FromBase64String(x.Substring(4))) : x)).ToArray();
                 rules.Add(r);
@@ -230,6 +232,63 @@ namespace JustAV
             {
                 if (depth >= 3) res.Partial = true; else Unzip(whole, res, depth, ref budget);
             }
+            else if (depth == 0 && IsExternalArchive(data)) ExtractWithTar(name, res, depth, ref budget);
+        }
+
+        static bool IsExternalArchive(byte[] d)
+        {
+            if (d.Length >= 6 && d[0] == 0x37 && d[1] == 0x7A && d[2] == 0xBC && d[3] == 0xAF && d[4] == 0x27 && d[5] == 0x1C) return true; // 7z
+            if (d.Length >= 7 && d[0] == 'R' && d[1] == 'a' && d[2] == 'r' && d[3] == '!' && d[4] == 0x1A && d[5] == 0x07) return true; // RAR
+            if (d.Length >= 0x8006 && d[0x8001] == 'C' && d[0x8002] == 'D' && d[0x8003] == '0' && d[0x8004] == '0' && d[0x8005] == '1') return true; // ISO
+            if (d.Length >= 262 && d[257] == 'u' && d[258] == 's' && d[259] == 't' && d[260] == 'a' && d[261] == 'r') return true; // TAR
+            if (d.Length >= 4 && d[0] == 'M' && d[1] == 'S' && d[2] == 'C' && d[3] == 'F') return true; // CAB
+            return false;
+        }
+
+        // Giải nén 7z/RAR/ISO/TAR/CAB bằng tar.exe có sẵn của Windows 10/11 (libarchive), giới hạn dung lượng/thời gian.
+        void ExtractWithTar(string path, ScanResult res, int depth, ref long budget)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(Lp.X(path)) || budget <= 0) return;
+            string temp = Path.Combine(Path.GetTempPath(), "justAV-ar-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Directory.CreateDirectory(temp);
+                var psi = new ProcessStartInfo("tar.exe", "-xf \"" + path + "\" -C \"" + temp + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                using (var p = Process.Start(psi))
+                {
+                    p.BeginOutputReadLine(); p.BeginErrorReadLine();
+                    if (!p.WaitForExit(20000)) { try { p.Kill(); } catch (Exception) { } res.Partial = true; return; }
+                    if (p.ExitCode != 0) { res.Partial = true; if (p.ExitCode != 1) return; }
+                }
+                int count = 0;
+                foreach (string f in Targets.Walk(temp))
+                {
+                    if (++count > MaxZipEntries || budget <= 0) { res.Partial = true; break; }
+                    try
+                    {
+                        Digest d;
+                        using (var s = new FileStream(Lp.X(f), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                            d = Digest.Read(s, MaxEntry, budget);
+                        if (d.Length > MaxEntry) res.Partial = true;
+                        budget -= d.Length;
+                        string rel = f.Substring(temp.Length).TrimStart('\\');
+                        if (Known(d)) { Bad(res, "Hash.MaDocDaBiet", L.T("Trùng mẫu mã độc đã biết (trong tệp nén: ", "Matches a known sample (inside archive: ") + rel + ")"); return; }
+                        using (var ms = new MemoryStream(d.Head)) Inspect(rel, d.Head, res, depth + 1, ref budget, ms);
+                        if (res.Level == Level.Malicious) return;
+                    }
+                    catch (IOException) { res.Partial = true; }
+                    catch (UnauthorizedAccessException) { res.Partial = true; }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (ex is System.ComponentModel.Win32Exception || ex is IOException || ex is UnauthorizedAccessException) { res.Partial = true; return; }
+                throw;
+            }
+            finally
+            {
+                try { if (Directory.Exists(Lp.X(temp))) Directory.Delete(Lp.X(temp), true); } catch (Exception) { }
+            }
         }
 
         void Unzip(Stream whole, ScanResult res, int depth, ref long budget)
@@ -248,7 +307,7 @@ namespace JustAV
                         if (d.Length > MaxEntry) res.Partial = true;
                         budget -= d.Length;
                         if (Known(d)) { Bad(res, "Hash.MaDocDaBiet", L.T("Trùng mã nhận dạng của mẫu đã biết (trong tệp nén: ", "Matches a known sample (inside archive: ") + e.FullName + ")"); return; }
-                        Inspect(e.FullName, d.Head, res, depth + 1, ref budget, new MemoryStream(d.Head));
+                        using (var ms = new MemoryStream(d.Head)) Inspect(e.FullName, d.Head, res, depth + 1, ref budget, ms);
                         if (res.Level == Level.Malicious) return;
                     }
                 }
@@ -262,12 +321,24 @@ namespace JustAV
             int score = 0;
             var why = new List<string>();
             string ext = Ext(name), file = name.Substring(name.LastIndexOfAny(new[] { '\\', '/' }) + 1);
-            bool pe = IsPe(data), runnable = ExecExt.Contains(ext) || ScriptExt.Contains(ext);
+            bool pe = IsPe(data), runnable = ExecExt.Contains(ext) || ScriptExt.Contains(ext) || ext == ".lnk";
 
             if (file.IndexOf('‮') >= 0) { score += 70; why.Add(L.T("Tên tệp dùng ký tự đảo chiều để giả đuôi", "File name uses a right-to-left character to fake its extension")); }
             if (runnable && LureExt.Contains(Ext(System.Text.RegularExpressions.Regex.Replace(file, @"\.[^.]*$", "").TrimEnd())))
             { score += 60; why.Add(L.T("Đuôi kép ngụy trang tài liệu", "Double extension disguised as a document")); }
             if (pe && LureExt.Contains(ext)) { score += 60; why.Add(L.T("Tệp thực thi đội lốt ", "Executable disguised as ") + ext); }
+            if (ext == ".lnk")
+            {
+                bool ps = Has(data, Encode("powershell"));
+                bool remote = Has(data, Encode("http://")) || Has(data, Encode("https://")) || Has(data, Encode("ftp://"));
+                bool hiddenOrEnc = Has(data, Encode("-enc")) || Has(data, Encode("-encodedcommand")) || Has(data, Encode("hidden"))
+                    || Has(data, Encode("downloadstring")) || Has(data, Encode("downloadfile")) || Has(data, Encode("iex"));
+                if (ps && hiddenOrEnc)
+                { score += 65; why.Add(L.T("Lối tắt chạy PowerShell ẩn/mã hóa", "Shortcut runs hidden/encoded PowerShell")); }
+                else if (remote && (Has(data, Encode("mshta")) || Has(data, Encode("cmd.exe")) || Has(data, Encode("wscript"))
+                    || Has(data, Encode("cscript")) || Has(data, Encode("regsvr32")) || Has(data, Encode("rundll32"))))
+                { score += 60; why.Add(L.T("Lối tắt chạy lệnh từ mạng", "Shortcut runs a command from the network")); }
+            }
 
             if (ScriptExt.Contains(ext) && data.Length <= 4 * 1024 * 1024)
             {
@@ -282,6 +353,20 @@ namespace JustAV
                 foreach (var rule in rules.Where(x => x.Kind == "PE"))
                     if (rule.Bytes.All(x => Has(data, x))) { score += rule.Score; why.Add(rule.Name); }
                 if (Entropy(data) > 7.6) { score += 20; why.Add(L.T("Nội dung bị nén/mã hóa, không có chữ ký số", "Packed/encrypted content without a digital signature")); }
+            }
+            // Macro VBA (tệp .vba/.bas hoặc vbaProject.bin, vbaData.xml bên trong tài liệu Office)
+            bool macro = ext == ".vba" || ext == ".bas" || ext == ".cls" || ext == ".frm"
+                || file.IndexOf("vbaProject.bin", StringComparison.OrdinalIgnoreCase) >= 0
+                || file.IndexOf("vbaData.xml", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (macro && data.Length <= 4 * 1024 * 1024)
+            {
+                string text = Encoding.GetEncoding(28591).GetString(data), wide = Encoding.Unicode.GetString(data);
+                foreach (var rule in rules.Where(x => x.Kind == "MACRO"))
+                    try
+                    {
+                        if (rule.Rx.All(x => x.IsMatch(text) || x.IsMatch(wide))) { score += rule.Score; why.Add(rule.Name); }
+                    }
+                    catch (RegexMatchTimeoutException) { res.Partial = true; }
             }
             if (score >= SuspiciousScore && res.Level == Level.Clean)
             {

@@ -23,6 +23,9 @@ namespace JustAV
         public readonly Cloud Cloud;
         public readonly AppUpdate AppUpdate;
         public readonly FirewallWatch Firewall;
+        public readonly Scheduler Scheduler;
+        public readonly WebBlocklist Web;
+        public readonly Watchdog Watchdog;
         /// <summary>Phiên bản trước nếu lần chạy này là ngay sau khi cập nhật, ngược lại null.</summary>
         public readonly string UpdatedFrom;
         public Monitor Monitor;
@@ -59,6 +62,9 @@ namespace JustAV
             Cloud.Start();
             AppUpdate = new AppUpdate(this);
             Firewall = new FirewallWatch(this);
+            Scheduler = new Scheduler(this, OnDetected);
+            Web = new WebBlocklist(this);
+            Watchdog = new Watchdog(this);
             string was = Get("version", "");
             if (was != Program.Version)
             {
@@ -225,6 +231,9 @@ namespace JustAV
             Updater.Dispose();
             AppUpdate.Dispose();
             Firewall.Dispose();
+            Scheduler.Dispose();
+            Web.Dispose();
+            Watchdog.Dispose();
             Cloud.Dispose();
             lock (protLock) { if (resumeTimer != null) resumeTimer.Dispose(); }
             if (Monitor != null) Monitor.Dispose();

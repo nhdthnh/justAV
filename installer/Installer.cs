@@ -52,10 +52,12 @@ namespace JustAVSetup
             string tmp = Path.Combine(Path.GetTempPath(), "JustAVSetup-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(tmp);
             var asm = Assembly.GetExecutingAssembly();
-            foreach (string name in new[] { "justAV.exe", "hashes.db", "sources.txt" })
+            foreach (string name in new[] { "justAV.exe", "hashes.db", "sources.txt", "JustAV.Amsi.dll" })
                 using (var s = asm.GetManifestResourceStream(name))
-                using (var o = File.Create(Path.Combine(tmp, name)))
-                    s.CopyTo(o);
+                {
+                    if (s == null) continue;
+                    using (var o = File.Create(Path.Combine(tmp, name))) s.CopyTo(o);
+                }
             return tmp;
         }
 

@@ -169,7 +169,7 @@ namespace JustAV
             catch (System.ComponentModel.Win32Exception) { return false; } // thiếu quyền
         }
 
-        // ----- Restart Manager: tìm tiến trình đang giữ một tệp (để truy thủ phạm sửa tệp mồi) -----
+        // ----- Restart Manager: tìm tiến trình đang giữ một tệp (để truy thủ phạm mã hóa tống tiền) -----
         [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmStartSession(out uint handle, int flags, string key);
         [DllImport("rstrtmgr.dll")] static extern int RmEndSession(uint handle);
         [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]

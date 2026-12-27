@@ -46,21 +46,10 @@ namespace JustAV
 
         static IEnumerable<string> RunKeys()
         {
-            foreach (var root in new[] { Registry.CurrentUser, Registry.LocalMachine })
-                foreach (string sub in new[] { @"Software\Microsoft\Windows\CurrentVersion\Run", @"Software\Microsoft\Windows\CurrentVersion\RunOnce" })
-                    using (var k = root.OpenSubKey(sub))
-                    {
-                        if (k == null) continue;
-                        foreach (string n in k.GetValueNames())
-                        {
-                            string cmd = Environment.ExpandEnvironmentVariables(Convert.ToString(k.GetValue(n)));
-                            foreach (Match m in Regex.Matches(cmd, "\"([^\"]+)\"|([a-zA-Z]:\\\\.+?\\.\\w{2,4})(?=\\s|$)"))
-                            {
-                                string f = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
-                                if (File.Exists(Lp.X(f))) yield return f;
-                            }
-                        }
-                    }
+            // Dùng chung danh sách mục tự khởi động mở rộng (Run/RunOnce, Wow6432Node, Policies, Winlogon, AppInit, IFEO, Startup).
+            foreach (var e in SystemScan.Autostart())
+                foreach (string f in SystemScan.ExtractPaths(e.Command))
+                    if (File.Exists(Lp.X(f))) yield return f;
         }
 
         public static IEnumerable<string> Walk(string root)
@@ -112,8 +101,9 @@ namespace JustAV
     {
         readonly Engine engine;
         readonly CancellationTokenSource cts = new CancellationTokenSource();
-        int scanned, errors, partial, skipped;
+        int scanned, errors, partial, skipped, extra;
         public int Scanned { get { return scanned; } }
+        public int Extra { get { return extra; } }
         public int Errors { get { return errors; } }
         public int Partial { get { return partial; } }
         public int Skipped { get { return skipped; } }
@@ -123,6 +113,8 @@ namespace JustAV
 
         public ScanJob(Engine e) { engine = e; }
         public void Cancel() { cts.Cancel(); }
+        /// <summary>Thêm kết quả của bộ quét không theo tệp (bộ nhớ, hệ thống) vào cùng danh sách phát hiện.</summary>
+        public void AddExtra(ScanResult r) { if (r == null) return; Interlocked.Increment(ref extra); if (r.Level == Level.Malicious || r.Level == Level.Suspicious) Found.Enqueue(r); }
 
         public void Run(IEnumerable<string> files)
         {

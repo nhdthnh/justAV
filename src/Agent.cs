@@ -21,7 +21,7 @@ namespace JustAV
     static class Program
     {
         /// <summary>Phiên bản ứng dụng (Major.Minor.Build). Tag release trên GitHub phải là "v" + Version.</summary>
-        public const string Version = "2.8.0";
+        public const string Version = "3.0.0";
         const string ShowName = "justAV.Show", ExitName = "justAV.Exit", MutexName = "justAV.SingleInstance";
         public static string DefaultData
         { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "justAV"); } }
@@ -37,6 +37,16 @@ namespace JustAV
             string lang = args.Where(a => a.StartsWith("/lang:", StringComparison.OrdinalIgnoreCase)).Select(a => a.Substring(6).ToLowerInvariant()).FirstOrDefault();
             if (lang != null) Setup.Lang = lang;
             L.Init(Setup.Lang);
+            // Các chế độ chạy nền với quyền quản trị (do chính justAV khởi động lại qua UAC, hoặc dịch vụ do SCM chạy).
+            if (cmd == "service")
+            {
+                if (args.Length >= 2 && (args[1] == "install" || args[1] == "uninstall")) return ServiceHost.Manage(args[1]);
+                return ServiceHost.Run();
+            }
+            if (cmd == "hosts") return WebGuard.Execute(args.Skip(1).ToArray());
+            if (cmd == "securitycenter" && args.Length >= 2) return SecurityCenter.Manage(args[1]);
+            if (cmd == "amsi" && args.Length >= 2) return AmsiAdmin.Manage(args[1]);
+            if (cmd == "cleanup") return Cleanup.Execute();
             if (cmd == "install" || cmd == "uninstall")
             {
                 try { if (cmd == "install") Setup.Install(quiet, key); else Setup.Uninstall(quiet); return 0; }
@@ -76,7 +86,7 @@ namespace JustAV
             using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowName))
             using (var exit = new EventWaitHandle(false, EventResetMode.AutoReset, ExitName))
             {
-                if (!first) { show.Set(); return 0; }
+                if (!first) { if (cmd != "minimized") show.Set(); return 0; } // dịch vụ khởi động lại ở chế độ ẩn thì không bật cửa sổ
                 exit.Reset();
                 using (var core = new Core(DefaultData))
                 using (var agent = new Agent(core, show, exit))
@@ -87,6 +97,9 @@ namespace JustAV
                     core.Updater.Start();
                     core.AppUpdate.Start();
                     core.Firewall.Start();
+                    core.Scheduler.Start();
+                    core.Web.Start();
+                    core.Watchdog.Start();
                     if (cmd != "minimized") agent.Reveal(0);
                     Application.Run(agent);
                 }
@@ -421,10 +434,13 @@ namespace JustAV
             RemoveOldLaChan();
             Directory.CreateDirectory(Dir);
             if (!Installed) CopyRetry(Application.ExecutablePath, Exe);
-            foreach (string n in new[] { "hashes.db", "sources.txt" })
+            foreach (string n in new[] { "hashes.db", "sources.txt", AmsiAdmin.DllName })
             {
                 string s = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, n);
-                if (File.Exists(s) && !Installed) File.Copy(s, Path.Combine(Dir, n), true);
+                if (!File.Exists(s) || Installed) continue;
+                try { CopyRetry(s, Path.Combine(Dir, n)); }
+                catch (IOException) { if (n != AmsiAdmin.DllName) throw; } // DLL AMSI có thể đang được PowerShell nạp: giữ bản cũ, không chặn cài đặt
+                catch (UnauthorizedAccessException) { if (n != AmsiAdmin.DllName) throw; }
             }
             using (var c = new Core(Program.DefaultData)) { if (!string.IsNullOrEmpty(key)) c.Key = key; c.Set("lang", Lang); } // ngôn ngữ chọn lúc cài áp dụng cho ứng dụng
             Autostart(true, Exe);
@@ -482,10 +498,18 @@ namespace JustAV
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             Program.StopRunning();
             Autostart(false, null);
+            if (Cleanup.Needed) Cleanup.RunElevated(); // gỡ dịch vụ canh gác / AMSI / hosts / Security Center nếu có (một lần UAC)
             Registry.CurrentUser.DeleteSubKeyTree(UnKey, false);
             File.Delete(Link);
             File.Delete(DesktopLink);
-            foreach (string n in new[] { "hashes.db", "sources.txt" }) if (File.Exists(Path.Combine(Dir, n))) File.Delete(Path.Combine(Dir, n));
+            foreach (string n in new[] { "hashes.db", "sources.txt", AmsiAdmin.DllName })
+            {
+                string f = Path.Combine(Dir, n);
+                if (!File.Exists(f)) continue;
+                try { File.Delete(f); }
+                catch (IOException) { if (n == AmsiAdmin.DllName) AmsiAdmin.DeleteOnReboot(f); else throw; }
+                catch (UnauthorizedAccessException) { if (n == AmsiAdmin.DllName) AmsiAdmin.DeleteOnReboot(f); else throw; }
+            }
             if (!Installed) { if (File.Exists(Exe)) File.Delete(Exe); if (Directory.Exists(Dir)) Directory.Delete(Dir); return; }
             // exe không tự xóa được khi đang chạy: nhờ cmd xóa sau vài giây.
             Process.Start(new ProcessStartInfo("cmd.exe", "/d /c ping -n 4 127.0.0.1 >nul & del \"" + Exe + "\" & rd \"" + Dir + "\"")

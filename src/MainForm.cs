@@ -14,7 +14,7 @@ namespace JustAV
     public class MainForm : Form
     {
         const long EnoughHashes = 10000;
-        public const int FirewallPage = 3;
+        public const int FirewallPage = 3, AdvancedPage = 5;
         readonly Core core;
         ScanJob job;
         int threats;
@@ -34,8 +34,13 @@ namespace JustAV
         TextBox fwSearch;
         CheckBox fwAlerts;
         int fwShown = -1, fwChangesShown = -1;
-        Button btnQuick, btnFolder, btnFull, btnStop, btnQuar;
+        Button btnQuick, btnFolder, btnFull, btnStop, btnQuar, btnMemory, btnSys;
         ProgressBar progress;
+        CheckBox schedScan, webAuto, selfProtect;
+        ComboBox schedHours;
+        Label schedLast, webState, svcState, amsiState, wscState;
+        Button btnService, btnAmsi;
+        bool webBusy, advBusy;
 
         /// <summary>Agent đang thoát: đóng thật, kể cả khi đang quét.</summary>
         public bool Exiting;
@@ -100,7 +105,7 @@ namespace JustAV
             var main = new Panel { Dock = DockStyle.Fill, Padding = new Padding(28, 22, 28, 22) };
             var side = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Side };
             Controls.Add(main); Controls.Add(side);
-            string[] names = { L.T("Tổng quan", "Overview"), L.T("Quét", "Scan"), L.T("Cách ly", "Quarantine"), L.T("Tường lửa", "Firewall"), L.T("Nhật ký", "Log") };
+            string[] names = { L.T("Tổng quan", "Overview"), L.T("Quét", "Scan"), L.T("Cách ly", "Quarantine"), L.T("Tường lửa", "Firewall"), L.T("Nhật ký", "Log"), L.T("Nâng cao", "Advanced") };
             for (int i = names.Length - 1; i >= 0; i--)
             {
                 int n = i;
@@ -126,7 +131,7 @@ namespace JustAV
                 L.Set(core, !L.En);
             };
             side.Controls.Add(langBtn); side.Controls.Add(themeBtn); side.Controls.Add(author);
-            foreach (var p in new[] { Overview(), ScanPage(), QuarantinePage(), FirewallPanel(), LogPage() })
+            foreach (var p in new[] { Overview(), ScanPage(), QuarantinePage(), FirewallPanel(), LogPage(), AdvancedPanel() })
             { p.Dock = DockStyle.Fill; main.Controls.Add(p); pages.Add(p); }
             ShowPage(0);
             Theme.Apply(this);
@@ -213,11 +218,179 @@ namespace JustAV
             btnQuar = Btn(L.T("Cách ly mục đã chọn", "Quarantine selected"), true, QuarantineChecked);
             btnQuar.Enabled = false;
             found.ItemChecked += (s, e) => btnQuar.Enabled = found.CheckedItems.Count > 0;
+            btnMemory = Btn(L.T("Quét tiến trình, bộ nhớ", "Scan processes, memory"), false, ScanMemory);
+            btnSys = Btn(L.T("Quét hệ thống", "System scan"), false, ScanSystem);
             return Stack(true, Title(L.T("Quét", "Scan")), Row(btnQuick, btnFolder, btnFull, btnStop), progress, scanStatus,
                 Row(btnQuar, Btn(L.T("Mở vị trí tệp", "Open file location"), false, () =>
                 {
                     if (found.SelectedItems.Count > 0) Process.Start("explorer.exe", "/select,\"" + ((ScanResult)found.SelectedItems[0].Tag).Path + "\"");
-                })), found);
+                }), btnMemory, btnSys), found);
+        }
+
+        Panel AdvancedPanel()
+        {
+            schedScan = new CheckBox { Text = L.T("Tự động quét nhanh trong nền theo lịch", "Run quick scans automatically in the background"), AutoSize = true, Height = 30, Margin = new Padding(0, 6, 4, 0), Checked = core.Get("schedScan", "1") == "1" };
+            schedHours = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140, Margin = new Padding(4, 3, 0, 0) };
+            schedHours.Items.AddRange(new object[] { L.T("mỗi 6 giờ", "every 6 hours"), L.T("mỗi 12 giờ", "every 12 hours"), L.T("mỗi 24 giờ", "every 24 hours"), L.T("mỗi 72 giờ", "every 72 hours") });
+            int h; if (!int.TryParse(core.Get("schedScanHours", "24"), out h)) h = 24;
+            schedHours.SelectedIndex = h <= 6 ? 0 : h <= 12 ? 1 : h <= 24 ? 2 : 3;
+            schedScan.CheckedChanged += (s, e) => { core.Set("schedScan", schedScan.Checked ? "1" : "0"); core.Scheduler.Reschedule(); };
+            schedHours.SelectedIndexChanged += (s, e) => { core.Set("schedScanHours", new[] { "6", "12", "24", "72" }[Math.Max(0, schedHours.SelectedIndex)]); core.Scheduler.Reschedule(); };
+            schedLast = Note("", 26);
+
+            webState = Note("", 44);
+            webAuto = new CheckBox { Text = L.T("Tự động tải danh sách chặn web mới mỗi 12 giờ (URLhaus)", "Automatically download a fresh web blocklist every 12 hours (URLhaus)"), Height = 30, Checked = core.Get("webAuto", "0") == "1" };
+            webAuto.CheckedChanged += (s, e) => core.Set("webAuto", webAuto.Checked ? "1" : "0");
+            var webRow = Row(Btn(L.T("Cập nhật danh sách chặn web", "Update web blocklist"), false, UpdateWebList),
+                Btn(L.T("Bật chặn web (hosts, UAC)", "Enable web blocking (hosts, UAC)"), false, () => ApplyWeb(true)),
+                Btn(L.T("Tắt chặn web (hosts, UAC)", "Disable web blocking (hosts, UAC)"), false, () => ApplyWeb(false)));
+            webRow.WrapContents = true;
+
+            btnService = Btn("", false, ToggleService);
+            btnAmsi = Btn("", false, ToggleAmsi);
+            svcState = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(10, 10, 0, 0) };
+            amsiState = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(10, 10, 0, 0) };
+            wscState = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(10, 10, 0, 0) };
+            var secRow = Row(btnService, svcState);
+            var amsiRow = Row(btnAmsi, amsiState);
+            var wscRow = Row(Btn(L.T("Đăng ký Security Center", "Register with Security Center"), false, () => WscManage(true)),
+                Btn(L.T("Hủy đăng ký", "Unregister"), false, () => WscManage(false)), wscState);
+
+            selfProtect = new CheckBox { Text = L.T("Tự khôi phục mục khởi động cùng Windows nếu bị xóa (khi đã cài)", "Restore the Windows startup entry if it is removed (when installed)"), Height = 30, Checked = core.Get("selfProtect", "1") == "1" };
+            selfProtect.CheckedChanged += (s, e) => core.Set("selfProtect", selfProtect.Checked ? "1" : "0");
+
+            var p = Stack(false, Title(L.T("Bảo vệ nâng cao", "Advanced protection")),
+                new Label { Text = L.T("Quét định kỳ", "Scheduled scans"), Height = 26, Font = new Font("Segoe UI Semibold", 10.5f) },
+                Row(schedScan, schedHours), schedLast, Gap(6),
+                new Label { Text = L.T("Chặn web độc hại / lừa đảo (DNS qua tệp hosts)", "Block malicious / phishing websites (DNS via the hosts file)"), Height = 26, Font = new Font("Segoe UI Semibold", 10.5f) },
+                webState, webRow, webAuto, Gap(6),
+                new Label { Text = L.T("Bảo vệ hệ thống", "System protection"), Height = 26, Font = new Font("Segoe UI Semibold", 10.5f) },
+                selfProtect, secRow, amsiRow, wscRow,
+                Note(L.T("Dịch vụ canh gác và AMSI cần quyền quản trị và sẽ hỏi UAC. Dịch vụ canh gác chạy trước khi đăng nhập và khởi động lại justAV nếu bị tắt. AMSI chặn script PowerShell/VBScript/JScript độc hại trước khi chúng chạy. Windows Security Center có thể cần sản phẩm được Microsoft chứng nhận để hiển thị đầy đủ.", "The watchdog service and AMSI need administrator rights and will ask for UAC. The watchdog service starts before sign-in and restarts justAV if it is stopped. AMSI blocks malicious PowerShell/VBScript/JScript before they run. Windows Security Center may require Microsoft-certified products to show status fully."), 70));
+            p.AutoScroll = true;
+            return p;
+        }
+
+        void RefreshAdvanced()
+        {
+            if (schedLast == null) return;
+            long ticks;
+            if (long.TryParse(core.Get("schedScanLast", ""), out ticks) && ticks > 0)
+                schedLast.Text = L.T("Lần quét tự động gần nhất: ", "Last automatic scan: ") + new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("dd/MM/yyyy HH:mm");
+            else schedLast.Text = L.T("Chưa có lần quét tự động nào.", "No automatic scan has run yet.");
+            int n = 0;
+            try { string cache = WebGuard.CacheFile(core.DataDir); if (File.Exists(cache)) n = File.ReadAllLines(cache).Count(l => l.Trim().Length > 0); }
+            catch (Exception) { }
+            string updated = core.Get("webBlockUpdated", "");
+            webState.Text = L.T("Danh sách đệm: ", "Cached list: ") + n.ToString("N0") + L.T(" tên miền", " domains")
+                + (updated.Length > 0 ? L.T(" • Cập nhật: ", " • Updated: ") + updated : "")
+                + L.T(" • Tệp hosts: ", " • Hosts file: ") + (WebGuard.IsApplied() ? L.T("ĐANG CHẶN", "BLOCKING") : L.T("chưa chặn", "not applied"));
+            bool svc = ServiceHost.IsInstalled(), amsi = AmsiAdmin.IsInstalled(), wsc = SecurityCenter.IsRegistered();
+            svcState.Text = svc ? L.T("đã cài — chạy trước khi đăng nhập, tự khởi động lại khi bị tắt", "installed — starts before sign-in, restarts justAV if stopped") : L.T("chưa cài", "not installed");
+            btnService.Text = svc ? L.T("Gỡ dịch vụ canh gác (UAC)", "Remove watchdog service (UAC)") : L.T("Cài dịch vụ canh gác (UAC)", "Install watchdog service (UAC)");
+            amsiState.Text = amsi ? L.T("đã bật — chặn script độc hại trước khi chạy", "enabled — blocks malicious scripts before they run") : L.T("chưa bật", "not enabled");
+            btnAmsi.Text = amsi ? L.T("Tắt AMSI (UAC)", "Disable AMSI (UAC)") : L.T("Bật AMSI (UAC)", "Enable AMSI (UAC)");
+            wscState.Text = wsc ? L.T("đã đăng ký với Windows Security Center", "registered with Windows Security Center") : L.T("chưa đăng ký", "not registered");
+        }
+
+        void UpdateWebList()
+        {
+            if (webBusy) return;
+            webBusy = true;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string err = null; int n = 0;
+                try { n = core.Web.Refresh(); }
+                catch (Exception ex) { err = ex.Message; }
+                Ui(() =>
+                {
+                    webBusy = false; RefreshAdvanced();
+                    if (err != null) MessageBox.Show(this, L.T("Không tải được danh sách chặn web:\n", "Could not download the web blocklist:\n") + err, "justAV", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    else MessageBox.Show(this, L.T("Đã tải ", "Downloaded ") + n.ToString("N0") + L.T(" tên miền vào danh sách đệm. Bấm “Bật chặn web” để áp dụng vào tệp hosts.", " domains into the cached list. Click “Enable web blocking” to apply it to the hosts file."), "justAV");
+                });
+            });
+        }
+
+        void ApplyWeb(bool on)
+        {
+            if (webBusy) return;
+            webBusy = true;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string err = null; bool cancelled = false;
+                try
+                {
+                    if (on)
+                    {
+                        string cache = WebGuard.CacheFile(core.DataDir);
+                        if (!File.Exists(cache)) core.Web.Refresh();
+                        WebGuard.ApplyElevated(cache);
+                        core.Log(L.T("Chặn web", "Web block"), L.T("Đã áp dụng danh sách chặn vào tệp hosts", "Applied the blocklist to the hosts file"));
+                    }
+                    else
+                    {
+                        WebGuard.ClearElevated();
+                        core.Log(L.T("Chặn web", "Web block"), L.T("Đã gỡ danh sách chặn khỏi tệp hosts", "Removed the blocklist from the hosts file"));
+                    }
+                }
+                catch (FirewallAdmin.CancelledException) { cancelled = true; }
+                catch (Exception ex) { err = ex.Message; }
+                Ui(() =>
+                {
+                    webBusy = false; RefreshAdvanced();
+                    if (err != null) MessageBox.Show(this, L.T("Không cập nhật được tệp hosts:\n", "Could not update the hosts file:\n") + err, "justAV", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    else if (!cancelled) MessageBox.Show(this, on ? L.T("Đã bật chặn web bằng tệp hosts.", "Web blocking via the hosts file is now ON.") : L.T("Đã tắt chặn web và gỡ danh sách khỏi tệp hosts.", "Web blocking is now OFF and the list was removed from the hosts file."), "justAV");
+                });
+            });
+        }
+
+        void RunPrivileged(string name, Func<int> act, string okText)
+        {
+            if (advBusy) return;
+            advBusy = true;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string err = null; bool cancelled = false;
+                try
+                {
+                    int rc = act();
+                    if (rc == 1223) cancelled = true;
+                    else if (rc != 0) err = L.T("Thao tác không thành công (mã ", "The operation did not succeed (code ") + rc + ").";
+                    else core.Log(name, okText);
+                }
+                catch (Exception ex) { err = ex.Message; }
+                Ui(() =>
+                {
+                    advBusy = false; RefreshAdvanced();
+                    if (err != null) MessageBox.Show(this, name + ":\n" + err, "justAV", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    else if (!cancelled) MessageBox.Show(this, okText + ".", "justAV");
+                });
+            });
+        }
+
+        void ToggleService()
+        {
+            bool install = !ServiceHost.IsInstalled();
+            RunPrivileged(L.T("Dịch vụ canh gác", "Watchdog service"), () => ServiceHost.Manage(install ? "install" : "uninstall"),
+                install ? L.T("Đã cài và chạy dịch vụ canh gác justAV", "Installed and started the justAV watchdog service") : L.T("Đã gỡ dịch vụ canh gác", "Removed the watchdog service"));
+        }
+
+        void ToggleAmsi()
+        {
+            bool install = !AmsiAdmin.IsInstalled();
+            if (install && !File.Exists(AmsiAdmin.DllPath()))
+            {
+                MessageBox.Show(this, L.T("Thiếu tệp JustAV.Amsi.dll cạnh justAV.exe. Hãy tải lại bản phát hành đầy đủ rồi bật AMSI.", "JustAV.Amsi.dll is missing next to justAV.exe. Download the full release and try again."), "justAV", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            RunPrivileged(L.T("AMSI", "AMSI"), () => AmsiAdmin.Manage(install ? "install" : "uninstall"),
+                install ? L.T("Đã bật AMSI cho PowerShell/VBScript/JScript", "Enabled AMSI for PowerShell/VBScript/JScript") : L.T("Đã tắt AMSI", "Disabled AMSI"));
+        }
+
+        void WscManage(bool register)
+        {
+            RunPrivileged("Windows Security Center", () => SecurityCenter.Manage(register ? "register" : "unregister"),
+                register ? L.T("Đã đăng ký justAV với Windows Security Center", "Registered justAV with Windows Security Center") : L.T("Đã hủy đăng ký justAV khỏi Windows Security Center", "Unregistered justAV from Windows Security Center"));
         }
 
         Panel QuarantinePage()
@@ -519,6 +692,7 @@ namespace JustAV
                 nav[i].BackColor = i == n ? Theme.Accent : Theme.Side;
             }
             if (n == FirewallPage) { fwShown = fwChangesShown = -1; if (fwRules != null) RefreshFirewall(); }
+            if (n == AdvancedPage) RefreshAdvanced();
         }
 
         // ---------- Trạng thái ----------
@@ -636,23 +810,43 @@ namespace JustAV
         }
 
         // ---------- Quét ----------
-        public void StartQuick() { StartScan(L.T("Quét nhanh", "Quick scan"), Targets.Quick()); }
+        public void StartQuick() { StartScanInternal(L.T("Quét nhanh", "Quick scan"), Targets.Quick(), "quick"); }
+        void ScanMemory() { StartScanInternal(L.T("Quét tiến trình và bộ nhớ", "Process and memory scan"), new string[0], "memory"); }
+        void ScanSystem() { StartScanInternal(L.T("Quét hệ thống", "System scan"), new string[0], "system"); }
 
-        void StartScan(string name, IEnumerable<string> files)
+        void StartScan(string name, IEnumerable<string> files) { StartScanInternal(name, files, null); }
+
+        void StartScanInternal(string name, IEnumerable<string> files, string extra)
         {
             if (job != null) return;
             var j = job = new ScanJob(core.Engine);
             foreach (ListViewItem i in found.Items.Cast<ListViewItem>().ToList()) if (!File.Exists(Lp.X(((ScanResult)i.Tag).Path))) i.Remove();
-            btnQuick.Enabled = btnFolder.Enabled = btnFull.Enabled = false; btnStop.Enabled = true;
+            btnQuick.Enabled = btnFolder.Enabled = btnFull.Enabled = btnMemory.Enabled = btnSys.Enabled = false; btnStop.Enabled = true;
             progress.Style = ProgressBarStyle.Marquee;
             core.Log(L.T("Bắt đầu", "Start"), name);
             new Thread(() =>
             {
                 string error = null;
-                try { j.Run(files); }
+                try
+                {
+                    j.Run(files);
+                    if (!j.Cancelled) RunExtras(j, extra);
+                }
                 catch (Exception ex) { error = ex.GetBaseException().Message; }
                 Ui(() => EndScan(name, j, error));
             }) { IsBackground = true }.Start();
+        }
+
+        void RunExtras(ScanJob j, string extra)
+        {
+            if (extra == null) return;
+            if (extra == "memory" || extra == "quick")
+            {
+                int processes, regions;
+                foreach (var r in MemoryScan.Scan(core.Engine, out processes, out regions)) j.AddExtra(r);
+            }
+            if (extra == "system" || extra == "quick")
+                foreach (var r in SystemScan.Scan(core.Engine)) j.AddExtra(r);
         }
 
         void Drain(ScanJob j) { ScanResult r; while (j.Found.TryDequeue(out r)) { threats++; AddFound(r); core.Log(LevelName(r.Level), r.Threat + " – " + r.Path); } }
@@ -661,10 +855,11 @@ namespace JustAV
         {
             Drain(j);
             job = null;
-            btnQuick.Enabled = btnFolder.Enabled = btnFull.Enabled = true; btnStop.Enabled = false;
+            btnQuick.Enabled = btnFolder.Enabled = btnFull.Enabled = btnMemory.Enabled = btnSys.Enabled = true; btnStop.Enabled = false;
             progress.Style = ProgressBarStyle.Continuous;
             string s = (error != null ? L.T("Quét bị lỗi: ", "Scan error: ") + error + ". " : j.Cancelled ? L.T("Đã dừng. ", "Stopped. ") : L.T("Hoàn tất. ", "Done. "))
                 + L.T("Đã quét ", "Scanned ") + j.Scanned.ToString("N0") + L.T(" tệp, phát hiện ", " files, found ") + threats + "."
+                + (j.Extra > 0 ? L.T(" Đã kiểm tra thêm ", " Also checked ") + j.Extra + L.T(" mục hệ thống/bộ nhớ.", " system/memory items.") : "")
                 + (j.Errors > 0 ? L.T(" Không đọc được ", " Could not read ") + j.Errors.ToString("N0") + "." : "")
                 + (j.Skipped > 0 ? L.T(" Bỏ qua ", " Skipped ") + j.Skipped.ToString("N0") + L.T(" tệp chỉ có trên đám mây.", " cloud-only files.") : "")
                 + (j.Partial > 0 ? " " + j.Partial.ToString("N0") + L.T(" tệp chỉ quét được một phần.", " files only partly scanned.") : "");
@@ -682,7 +877,7 @@ namespace JustAV
             foreach (ListViewItem old in found.Items)
                 if (string.Equals(((ScanResult)old.Tag).Path, r.Path, StringComparison.OrdinalIgnoreCase)) { old.Remove(); break; }
             found.Items.Add(new ListViewItem(new[] { LevelName(r.Level), r.Threat, r.Path, r.Detail })
-            { Tag = r, Checked = r.Level == Level.Malicious, ForeColor = r.Level == Level.Malicious ? Theme.Danger : Theme.Warn, ToolTipText = r.Path + "\n" + r.Detail });
+            { Tag = r, Checked = r.Level == Level.Malicious && !r.NoFile, ForeColor = r.Level == Level.Malicious ? Theme.Danger : Theme.Warn, ToolTipText = r.Path + "\n" + r.Detail });
         }
 
         void QuarantineChecked()
@@ -691,6 +886,7 @@ namespace JustAV
             foreach (ListViewItem i in found.CheckedItems.Cast<ListViewItem>().ToList())
             {
                 var r = (ScanResult)i.Tag;
+                if (r.NoFile) { i.Checked = false; continue; } // phát hiện trong bộ nhớ/registry/hosts: không có tệp để cách ly
                 try { core.Quarantine.Add(r); core.Log(L.T("Đã cách ly", "Quarantined"), r.Threat + " – " + r.Path); i.Remove(); }
                 catch (Exception ex)
                 {

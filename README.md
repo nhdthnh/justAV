@@ -43,28 +43,50 @@ Nguồn công khai MalShare được tải mỗi ngày mà không cần khóa, n
 | Trùng mẫu đã biết, hoặc Defender (nếu có) xác định | Cách ly ngay, rồi hỏi: giữ / khôi phục và tin cậy / xóa |
 | Đáng ngờ theo dấu hiệu, là tệp mới | Cách ly, rồi hỏi (tắt được ở Tổng quan) |
 | Đáng ngờ, chương trình đang chạy | Hỏi trước, vì tắt nhầm có thể mất việc đang làm |
-| Tiến trình sửa/xóa hàng loạt tệp mồi (nghi mã hóa tống tiền) | Dừng và cách ly tiến trình chưa ký số ngay |
-| Chương trình lạ tự thêm vào khởi động cùng Windows | Quét và hỏi ý kiến |
-| Tiến trình chạy lệnh xóa bản sao lưu / tắt khôi phục / tắt Defender | Cảnh báo; chặn ngay nếu bật "cách ly cả tệp đáng ngờ" |
+| Tiến trình sửa/đổi tên/xóa hàng loạt tệp trong thư mục người dùng, hoặc đổi từ 2 tệp sang đuôi mã hóa tống tiền | Dừng và cách ly tiến trình chưa ký số ngay; báo động nếu đã ký số/không truy được |
+| Chương trình lạ tự thêm vào khởi động cùng Windows (Run/RunOnce, Startup, Winlogon, AppInit, IFEO) | Quét và hỏi ý kiến |
+| Tiến trình chạy lệnh phá hoại: xóa bản sao lưu, tắt khôi phục/Defender/tường lửa, xóa nhật ký, tải-chạy bằng LOLBin, đánh cắp thông tin xác thực… | Cảnh báo; chặn ngay lệnh nguy hiểm cao nếu bật "cách ly cả tệp đáng ngờ" |
 
 Không trả lời thì tệp đã cách ly vẫn nằm trong cách ly.
 
-## Giám sát hành vi (từ bản 2.8.0)
+## Giám sát hành vi (từ bản 2.8.0, mở rộng từ bản 2.9.0)
 
 Ngoài quét theo hash/dấu hiệu (nhận mã độc qua *tệp là gì*), justAV còn theo dõi *chương trình làm gì*, nên bắt được cả mẫu chưa từng biết. Bật/tắt ở **Tổng quan** → ô *"Chặn hành vi mã độc…"* (mặc định bật). Toàn bộ chạy user-mode, chỉ phản ứng:
 
-- **Mồi nhử chống mã hóa tống tiền (ransomware):** justAV rải vài **tệp mồi ẩn** vào Desktop, Documents, Downloads… Tiến trình nào sửa hoặc xóa chúng bị coi là đang mã hóa hàng loạt; justAV truy thủ phạm bằng Restart Manager, và nếu đó là chương trình **chưa có chữ ký số** nằm ngoài thư mục Windows thì **dừng và cách ly ngay**. Nếu thủ phạm đã ký số hoặc không truy được, justAV **báo động to** kèm danh sách chương trình mới chạy đáng ngờ để bạn tự xử lý.
-- **Canh mục tự khởi động:** chương trình vừa tự thêm vào Run/RunOnce của registry hoặc thư mục Startup sẽ được **quét ngay**; mã độc đã biết thì cách ly, chương trình lạ chưa ký số thì hỏi ý kiến.
-- **Canh lệnh phá hoại:** tiến trình chạy lệnh **xóa bản sao lưu** (`vssadmin delete shadows`, `wmic shadowcopy delete`, `wbadmin delete`…), **tắt khôi phục** (`bcdedit`), hay **tắt Defender** (`Set-MpPreference -Disable…`) sẽ bị cảnh báo; với lệnh gần như không bao giờ hợp lệ trên máy thường, justAV **dừng tiến trình** đó khi tùy chọn *"cách ly cả tệp đáng ngờ"* đang bật.
+- **Phát hiện mã hóa tống tiền (ransomware) — không tạo tệp mồi:** justAV theo dõi các thư mục người dùng (Desktop, Documents, Downloads, Startup…); khi hàng loạt tệp bị sửa/đổi tên/xóa trong vài giây, hoặc từ 2 tệp trở lên bị đổi sang đuôi mã hóa phổ biến (`.locked`, `.lockbit`, `.encrypted`, `.djvu`…), justAV truy thủ phạm bằng Restart Manager và nếu đó là chương trình **chưa có chữ ký số** nằm ngoài thư mục Windows thì **dừng và cách ly ngay**. Nếu thủ phạm đã ký số hoặc không truy được, justAV **báo động to** kèm danh sách chương trình mới chạy đáng ngờ để bạn tự xử lý. Bản 2.9.0 **không còn rải tệp mồi ẩn** (`zzz_justAV_vault.pdf`, `~$0_justAV_backup.docx`, `~$justAV_accounts.xlsx`) vào Desktop/Documents/Downloads nữa và tự xóa các tệp mồi cũ của bản 2.8.0 nếu còn sót.
+- **Canh mục tự khởi động:** chương trình vừa tự thêm vào Run/RunOnce (kể cả `Wow6432Node` và `Policies\Explorer\Run`), thư mục Startup, Winlogon (`Shell`, `Userinit`…), AppInit_DLLs hoặc IFEO `Debugger` sẽ được **quét ngay**; mã độc đã biết thì cách ly, chương trình lạ chưa ký số thì hỏi ý kiến.
+- **Canh lệnh phá hoại:** tiến trình chạy lệnh **xóa bản sao lưu** (`vssadmin delete shadows`, `wmic shadowcopy delete`, `wbadmin delete`…), **tắt khôi phục** (`bcdedit`, `reagentc /disable`), **tắt Defender** (`Set-MpPreference -Disable…`, `Add-MpPreference -Exclusion…`, registry `DisableAntiSpyware`, dừng dịch vụ bảo mật, `taskkill` diệt antivirus), **tắt tường lửa** (`netsh advfirewall … state off`, registry `EnableFirewall=0`), **xóa nhật ký** (`wevtutil cl`, `Clear-EventLog`), **tải-chạy bằng LOLBin** (`mshta`, `regsvr32 scrobj`, PowerShell mã hóa/ẩn/tải-rồi-chạy, `certutil -urlcache`, `bitsadmin`, `wmic process call create`) hay **đánh cắp thông tin xác thực** (`procdump lsass`, `comsvcs MiniDump`, `reg save SAM/SECURITY/SYSTEM`) sẽ bị cảnh báo; với lệnh gần như không bao giờ hợp lệ trên máy thường, justAV **dừng tiến trình** đó khi tùy chọn *"cách ly cả tệp đáng ngờ"* đang bật. Các lệnh như `reg add … Run/Winlogon/IFEO`, tạo tác vụ định kỳ đáng ngờ hoặc tạo tài khoản admin cũng được cảnh báo.
+
+## Nhận diện mã độc mở rộng (từ bản 2.9.0)
+
+- Bổ sung nhiều quy tắc heuristic cho kịch bản (`.bat`, `.cmd`, `.ps1`, `.vbs`, `.js`, `.hta`, `.reg`, `.inf`, `.sct`…): vượt AMSI, reflection/`FromBase64String` để nạp mã, tắt tường lửa/khôi phục/Defender/Windows Update, xóa nhật ký, thêm loại trừ Defender, đánh cắp LSASS/SAM, LOLBin tải mã từ mạng, tiêm tiến trình, khóa lưu trữ registry, tác vụ định kỳ, đánh cắp dữ liệu trình duyệt.
+- Bổ sung quy tắc chuỗi trong tệp PE: tiêm tiến trình APC/hollowing, vượt AMSI, ghi chú tống tiền (`.onion`/bitcoin), Mimikatz, tắt Defender/tường lửa/khôi phục, `wbadmin delete catalog`, đánh cắp dữ liệu trình duyệt, xóa nhật ký.
+- Kiểm tra thêm lối tắt `.lnk` chạy PowerShell ẩn/mã hóa hoặc lệnh từ mạng, và bắt đuôi kép ngụy trang với `.lnk`, `.docm`, `.xlsm`, `.pptm`…
 
 Đây là lớp phòng thủ bổ sung, **không thay thế** driver nhân hệ điều hành của Defender: nó phản ứng sau khi hành vi bắt đầu và có thể bỏ lọt tiến trình quá ngắn. Kiểm thử của lớp này chỉ dùng mẫu vô hại tự tạo (không có mã độc thật).
+
+## Bảo vệ nâng cao (từ bản 3.0.0)
+
+Trang **Nâng cao** gom các lớp bảo vệ mới. Các thao tác ghi vào hệ thống (dịch vụ, AMSI, hosts, Security Center) cần quyền quản trị nên Windows sẽ hỏi UAC:
+
+- **Quét tiến trình và bộ nhớ** (nút ở trang **Quét**, cũng chạy kèm *Quét nhanh*): kiểm tra tệp chính và mô-đun đã nạp của các tiến trình đang chạy (bỏ qua tệp đã ký số trong thư mục Windows), đọc các vùng nhớ riêng đã commit để tìm PE nhúng (reflective DLL/shellcode) và mẫu thử nằm trong bộ nhớ. Kết quả trong bộ nhớ không thể cách ly như tệp nên chỉ hiện để bạn xử lý (ví dụ dừng tiến trình).
+- **Quét hệ thống / dấu hiệu rootkit** (nút ở trang **Quét**, cũng chạy kèm *Quét nhanh*): kiểm tra mục tự khởi động mở rộng (Run/RunOnce 32/64-bit, Policies, Winlogon `Shell`/`Userinit`, AppInit_DLLs, IFEO `Debugger`, thư mục Startup), dịch vụ chạy từ thư mục người dùng hoặc qua trình thông dịch (`cmd`, `powershell`, `mshta`…), `BootExecute` lạ, và tệp `hosts` bị sửa để chặn tên miền cập nhật/diệt virus/ngân hàng.
+- **Chặn web độc hại / lừa đảo qua tệp hosts:** tải danh sách tên miền từ URLhaus (`https://urlhaus.abuse.ch/downloads/hostfile/`), chèn vào `C:\Windows\System32\drivers\etc\hosts` giữa hai dòng đánh dấu của justAV để có thể gỡ sạch. Ô tự động tải lại mỗi 12 giờ chỉ cập nhật danh sách đệm (không ngầm xin quyền ghi hosts); bấm **Bật chặn web (hosts, UAC)** để áp dụng bản mới. Tệp hosts được sao lưu một lần thành `hosts.justav.bak`.
+- **AMSI provider (`JustAV.Amsi.dll`):** đăng ký COM in-proc + `HKLM\SOFTWARE\Microsoft\AMSI\Providers` để PowerShell, VBScript, JScript, mshta… hỏi justAV ngay trước khi chạy script; justAV chấm điểm bằng bộ luật `SCRIPT`/`MACRO`/`PE` (cùng `rules.txt`) và trả `AMSI_RESULT_DETECTED` khi điểm ≥ 50. Cài DLL cạnh `justAV.exe` rồi bật trong trang **Nâng cao** (hoặc `justAV.exe /amsi install` với quyền quản trị).
+- **Dịch vụ canh gác và tự bảo vệ:** dịch vụ Windows `justAVWatchdog` (tùy chọn, cài từ trang **Nâng cao** hoặc `justAV.exe /service install`) chạy dưới tài khoản SYSTEM, khởi động trước khi đăng nhập, theo dõi từng phiên và khởi động lại `justAV.exe /minimized` nếu bị tắt; đồng thời phần user-mode tự khôi phục mục `HKCU\...\Run\justAV` nếu bị xóa.
+- **Quét tự động theo lịch:** mặc định bật, quét nhanh trong nền mỗi 24 giờ (chọn 6/12/24/72 giờ ở trang **Nâng cao**); kết quả đi qua đúng luồng cách ly và cảnh báo như quét thủ công.
+- **Mở rộng giải nén và macro Office:** giải nén TAR/CAB và (trên Windows 10/11 có `tar.exe`) 7z/RAR/ISO vào thư mục tạm có giới hạn thời gian/dung lượng rồi quét nội dung bên trong; kiểm tra macro VBA trong `.docm`, `.xlsm`, `.pptm` (và `.vba`/`.bas`) với các quy tắc `MACRO` (AutoOpen kèm `CreateObject`/`Shell`/tải từ mạng, lệnh phá hoại…).
+- **Windows Security Center:** đăng ký justAV vào WMI `root\SecurityCenter2` (`AntiVirusProduct`) để Windows Security Center có bản ghi justAV. Một số bản Windows chỉ hiển thị đầy đủ sản phẩm bảo mật bên thứ ba khi được Microsoft chứng nhận.
+
+Gỡ cài đặt sẽ gom việc gỡ dịch vụ, AMSI, hosts và Security Center vào một lần UAC (lệnh `justAV.exe /cleanup`).
 
 ## Giới hạn
 
 - So mã hash chỉ nhận ra **đúng tệp đã biết**; chỉ cần đổi một byte là thoát. Mã độc mới hoặc nhắm riêng vào bạn thường sẽ lọt. Lớp giám sát hành vi (xem dưới) đỡ được phần nào nhưng vẫn là phản ứng, không chặn trước.
-- Chạy ở user-mode: phản ứng sau khi tệp xuất hiện hoặc chương trình đã chạy (khoảng nửa giây trở lên), không chặn trước. Việc truy thủ phạm sửa tệp mồi dựa vào Restart Manager + chữ ký số; lệnh phá hoại chạy xong dưới ~0,9 giây có thể lọt khỏi vòng dò. Muốn chặn trước ở mức nhân hệ điều hành thì cần Defender.
-- Không phát hiện mã độc chỉ trong bộ nhớ, rootkit, trang web lừa đảo.
-- Tệp trên 16 MB: so hash toàn bộ, chỉ kiểm tra dấu hiệu ở 16 MB đầu. RAR, 7z, ISO, ZIP có mật khẩu không được giải nén.
+- Chạy ở user-mode: phản ứng sau khi tệp xuất hiện hoặc chương trình đã chạy (khoảng nửa giây trở lên), không chặn trước. Việc truy thủ phạm mã hóa tống tiền dựa vào Restart Manager + chữ ký số; lệnh phá hoại chạy xong dưới ~0,9 giây có thể lọt khỏi vòng dò. Muốn chặn trước ở mức nhân hệ điều hành thì cần Defender.
+- Quét bộ nhớ và quét hệ thống chạy user-mode, chỉ đọc được tiến trình cùng quyền (bỏ qua tiến trình bảo vệ), không phát hiện rootkit kernel; quét PE trong bộ nhớ chỉ là heuristic. Chặn web bằng hosts chỉ chặn theo tên miền đã biết (DNS), không quét nội dung HTTPS và không thay thế trình duyệt/nhà cung cấp DNS bảo mật.
+- Tệp trên 16 MB: so hash toàn bộ, chỉ kiểm tra dấu hiệu ở 16 MB đầu. 7z/RAR/ISO cần `tar.exe` (có sẵn từ Windows 10 1803); tệp nén có mật khẩu, định dạng lạ hoặc giải nén quá lâu/chứa quá nhiều tệp chỉ được quét một phần. Macro chỉ được chấm điểm heuristic, không chạy thử.
+- AMSI provider, dịch vụ canh gác và Security Center cần quyền quản trị và có thể bị chính sách công ty chặn; Security Center trên Windows 10/11 có thể yêu cầu sản phẩm được Microsoft chứng nhận để hiển thị trạng thái đầy đủ.
 - Không xử lý tệp trong thư mục Windows. Mã độc chạy cùng tài khoản hoặc có quyền quản trị có thể tắt ứng dụng.
 - Exe chưa có chữ ký số nên có thể bị SmartScreen cảnh báo.
 
@@ -79,18 +101,20 @@ Dùng trình biên dịch có sẵn trong Windows:
 
 Kiểm thử chỉ dùng mẫu vô hại, cần mạng, và có thể tạo mục "AMSI Test" trong lịch sử Defender.
 
+`build.cmd` tạo `justAV.exe` và `JustAV.Amsi.dll` (AMSI provider). Giữ `JustAV.Amsi.dll` cạnh `justAV.exe` để bật được AMSI; nếu thiếu DLL, nút bật AMSI sẽ báo lỗi và các tính năng khác vẫn chạy bình thường.
+
 ---
 
 ## Bộ cài một tệp (justAV-Setup.exe)
 
-`dist\justAV-Setup.exe` (cũng có trong mỗi bản phát hành trên GitHub) tự bung `justAV.exe` + kho hash rồi cài. Dựng lại bộ cài sau khi build:
+`dist\justAV-Setup.exe` (cũng có trong mỗi bản phát hành trên GitHub) tự bung `justAV.exe` + `JustAV.Amsi.dll` + kho hash rồi cài. Dựng lại bộ cài sau khi build:
 
 ```powershell
 .\build.cmd
 .\installer\build-installer.cmd
 ```
 
-`installer\Installer.cs` nhúng `justAV.exe`, `hashes.db`, `sources.txt` làm tài nguyên rồi chạy `justAV.exe /install`.
+`installer\Installer.cs` nhúng `justAV.exe`, `JustAV.Amsi.dll`, `hashes.db`, `sources.txt` làm tài nguyên rồi chạy `justAV.exe /install`.
 
 Mở bộ cài sẽ hiện cửa sổ chọn ngôn ngữ **Tiếng Việt / English** (mặc định theo ngôn ngữ Windows). Hộp thoại gỡ cài đặt dùng ngôn ngữ đã chọn. Trong Settings → Apps, justAV hiện nhà phát hành **ThanhNhuDinh** và dung lượng.
 
