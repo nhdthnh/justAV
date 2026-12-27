@@ -55,8 +55,7 @@ namespace JustAV
             this.dataDir = System.IO.Path.GetFullPath(dataDir).TrimEnd('\\');
             Directory.CreateDirectory(this.dataDir);
             marker = Encode(TestMarker);
-            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("rules.txt"))
-            using (var r = new StreamReader(s)) LoadRules(r.ReadToEnd());
+            LoadRules();
             Db = new HashDb(System.IO.Path.Combine(dataDir, "hashes.db"));
             string v1 = System.IO.Path.Combine(dataDir, "hashes.txt"); // kho của phiên bản 1
             if (File.Exists(v1)) { Db.Import(v1); File.Delete(v1); }
@@ -90,13 +89,10 @@ namespace JustAV
             return dot > slash ? name.Substring(dot).TrimEnd() : "";
         }
 
-        void LoadRules(string text)
+        void LoadRules()
         {
-            foreach (string raw in text.Split('\n'))
+            foreach (string[] p in RuleFile.Lines("SCRIPT", "MACRO", "PE"))
             {
-                string line = raw.Trim();
-                if (line.Length == 0 || line[0] == '#') continue;
-                string[] p = line.Split(new[] { '|' }, 4);
                 string[] pats = p[3].Split(new[] { "&&" }, StringSplitOptions.None);
                 var r = new Rule { Kind = p[0], Score = int.Parse(p[1]), Name = p[2] };
                 if (r.Kind == "SCRIPT" || r.Kind == "MACRO")

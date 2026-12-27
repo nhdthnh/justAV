@@ -1,6 +1,8 @@
 # Moi dong: LOAI|DIEM|TEN|MAU   (nhieu mau bat buoc cung co: noi bang &&)
 # SCRIPT = regex tren tep kich ban; PE = chuoi trong tep thuc thi (ASCII/UTF-16), ghi dang b64:... de exe justAV
 #   khong chua nguyen van chuoi mau (neu khong justAV tu nhan chinh minh la ma doc). Tao: [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("chuoi"))
+# Ca tep duoc ma hoa base64 luc bien dich (build.cmd) roi moi nhung vao exe/dll; tep nay van la ban goc de doc va sua.
+# CMD = regex tren dong lenh cua tien trinh dang chay (Behavior.cs): CMD|1 (muc cao) hoac 0|Threat/ly do|MAU (mot mau duy nhat, khong tach &&)
 # Tong diem >= 50 => "Nghi ngo". Quy tac heuristic KHONG BAO GIO tu dong cach ly.
 SCRIPT|50|Script.TaiVaChay|(downloadstring|downloadfile|invoke-webrequest|\biwr\b|net\.webclient)&&(\biex\b|invoke-expression|start-process)
 SCRIPT|50|Script.PowerShellMaHoa|powershell[^\r\n]{0,200}\s-e(nc|ncodedcommand)?\s+[a-z0-9+/=]{40,}
@@ -52,3 +54,31 @@ MACRO|55|Macro.AutoOpen|(autoopen|document_open|workbook_open|auto_open|autpen|a
 MACRO|50|Macro.TaiVaChay|(urldownloadtofile|msxml2\.(server)?xmlhttp|winhttp\.winhttprequest|xmlhttp)&&(createobject|adodb\.stream|\.run\b|shellexecute|shell\s*\()
 MACRO|60|Macro.PhaHoai|(vssadmin|bcdedit|wevtutil|set-mppreference|disableantispyware|reagentc|taskkill)
 MACRO|45|Macro.AnKhoiDong|(autoopen|workbook_open|document_open|auto_open)&&(saveas|\.run\b|createobject|write\s*\()
+CMD|1|Behavior.XoaSaoLuu/vssadmin delete shadows|vssadmin(\.exe)?\b[^\r\n]{0,120}\bdelete\b[^\r\n]{0,30}\bshadows?\b
+CMD|1|Behavior.XoaSaoLuu/wmic shadowcopy delete|wmic(\.exe)?\b[^\r\n]{0,120}\bshadowcopy\b[^\r\n]{0,30}\bdelete\b
+CMD|1|Behavior.XoaSaoLuu/wbadmin delete|wbadmin(\.exe)?\b[^\r\n]{0,60}\bdelete\b[^\r\n]{0,40}\b(catalog|systemstatebackup|backup)\b
+CMD|1|Behavior.TatKhoiPhuc/bcdedit disable recovery|bcdedit(\.exe)?\b[^\r\n]{0,120}(recoveryenabled\s+no|bootstatuspolicy\s+ignoreallfailures)
+CMD|1|Behavior.TatKhoiPhuc/reagentc /disable|reagentc(\.exe)?\b[^\r\n]{0,40}/disable\b
+CMD|1|Behavior.TatDefender/Set-MpPreference disable|set-mppreference[^\r\n]{0,160}-disable\w+\s+(\$true|1)\b
+CMD|1|Behavior.TatDefender/Add-MpPreference exclusion|add-mppreference[^\r\n]{0,160}-exclusion(path|process|extension|ipaddress)\b
+CMD|1|Behavior.TatDefender/registry disable Defender|reg(\.exe)?\s+add[^\r\n]{0,200}(disableantispyware|disableantivirus|disablerealtimemonitoring|disablebehaviormonitoring|disableioavprotection|disablescriptscanning)[^\r\n]{0,100}/d\s+1\b
+CMD|1|Behavior.TatDefender/stop security service|(sc(\.exe)?\s+(stop|config)\b[^\r\n]{0,80}\b(windefend|wscsvc|securityhealthservice|msmpeng|sense)\b|net(\.exe)?\s+stop\s+(windefend|wscsvc|securityhealthservice|msmpeng|sense)\b)
+CMD|1|Behavior.TatDefender/taskkill antivirus process|taskkill(\.exe)?[^\r\n]{0,100}/im\s+["']?(msmpeng|windefend|securityhealthservice|justav)(\.exe)?\b
+CMD|1|Behavior.TatTuongLua/netsh firewall off|netsh(\.exe)?\s+(advfirewall|firewall)\b[^\r\n]{0,100}(state\s+off|opmode\s+disable)
+CMD|1|Behavior.TatTuongLua/registry disable firewall|reg(\.exe)?\s+add[^\r\n]{0,160}enablefirewall[^\r\n]{0,80}/d\s+0\b
+CMD|1|Behavior.XoaNhatKy/clear event log|(wevtutil(\.exe)?\s+(cl|clear-log)\b|clear-eventlog\b|get-winevent[^\r\n]{0,80}-clearlog\b)
+CMD|0|Behavior.XoaDuLieu/cipher /w wipe free space|cipher(\.exe)?\b[^\r\n]{0,30}/w:
+CMD|0|Behavior.XoaNhatKy/fsutil usn deletejournal|fsutil\b[^\r\n]{0,40}\busn\b[^\r\n]{0,30}deletejournal
+CMD|1|Behavior.TaiVaChay/mshta remote script|mshta(\.exe)?\s+["']?(https?://|javascript:|vbscript:)
+CMD|1|Behavior.TaiVaChay/regsvr32 scrobj scriptlet|regsvr32(\.exe)?[^\r\n]{0,120}(/i:\s*https?://|scrobj\.dll)
+CMD|1|Behavior.TaiVaChay/rundll32 javascript|rundll32(\.exe)?[^\r\n]{0,100}\bjavascript:
+CMD|1|Behavior.TaiVaChay/hidden encoded PowerShell|powershell(\.exe)?[^\r\n]{0,160}(-w(indowstyle)?\s+hidden|exec(utionpolicy)?\s+bypass)[^\r\n]{0,160}(-enc|-encodedcommand|-e\s+[a-z0-9+/=]{20,})
+CMD|0|Behavior.TaiVaChay/PowerShell download and execute|powershell(\.exe)?[^\r\n]{0,200}(downloadstring|downloadfile|downloaddata|invoke-webrequest|net\.webclient|\biwr\b)[^\r\n]{0,200}(iex|invoke-expression|start-process)
+CMD|0|Behavior.LenhMaHoa/encoded PowerShell command|powershell(\.exe)?[^\r\n]{0,200}(-enc|-encodedcommand|-e)\s+[a-z0-9+/=]{40,}
+CMD|0|Behavior.TaiVaChay/certutil download|certutil(\.exe)?[^\r\n]{0,120}-urlcache[^\r\n]{0,80}https?://
+CMD|0|Behavior.TaiVaChay/bitsadmin transfer|bitsadmin(\.exe)?[^\r\n]{0,100}/transfer\b
+CMD|0|Behavior.TaiVaChay/wmic process call create|wmic(\.exe)?[^\r\n]{0,120}process\s+call\s+create\b
+CMD|1|Behavior.DocMatKhau/dump credentials|(procdump(\.exe)?[^\r\n]{0,120}lsass|comsvcs\.dll[^\r\n]{0,120}minidump|reg(\.exe)?\s+save[^\r\n]{0,120}(hklm\\(sam|security|system)\b|\\sam\b))
+CMD|0|Behavior.TuKhoiDong/registry autostart|reg(\.exe)?\s+add[^\r\n]{0,200}(currentversion\\run|currentversion\\runonce|winlogon|image file execution options|appinit_dlls)\b
+CMD|0|Behavior.TaoTacVu/schtasks create suspicious task|schtasks(\.exe)?[^\r\n]{0,200}/create\b[^\r\n]{0,200}(powershell|cmd(\.exe)?|mshta|wscript|cscript|regsvr32|rundll32|https?://)
+CMD|0|Behavior.TaoTaiKhoan/create user/admin account|(net(\.exe)?\s+user\b[^\r\n]{0,120}/add\b|net(\.exe)?\s+localgroup\s+administrators\b[^\r\n]{0,120}/add\b)

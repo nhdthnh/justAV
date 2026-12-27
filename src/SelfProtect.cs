@@ -297,14 +297,11 @@ namespace JustAV
     }
 
     /// <summary>
-    /// Đăng ký justAV vào Windows Security Center ở mức tốt nhất có thể (WMI root\SecurityCenter2).
-    /// Lưu ý: Windows 10/11 chỉ hiển thị đầy đủ sản phẩm bảo mật bên thứ ba khi được Microsoft chứng nhận;
-    /// lệnh này không thay thế chứng nhận đó và có thể bị Windows bỏ qua.
+    /// Bản 3.0.x từng tự ghi justAV vào Windows Security Center (WMI root\SecurityCenter2). Chỉ sản phẩm được Microsoft
+    /// chấp thuận mới được đăng ký, nên justAV không ghi nữa; lớp này chỉ còn để xóa bản ghi cũ.
     /// </summary>
     public static class SecurityCenter
     {
-        const string ProviderGuid = "{7C5B6E10-4A1D-4C2B-9F0E-0B6A7D5E3C21}";
-
         static ManagementScope Scope()
         {
             var scope = new ManagementScope(@"\\.\root\SecurityCenter2");
@@ -326,36 +323,24 @@ namespace JustAV
             catch (Exception) { return false; }
         }
 
-        public static int Manage(string action)
+        /// <summary>Xóa bản ghi cũ, tự nâng quyền (UAC) nếu cần. Trả về 0 nếu thành công, 1223 nếu hủy UAC.</summary>
+        public static int Unregister()
         {
             if (!ServiceHost.IsAdmin())
             {
                 try
                 {
-                    var p = Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "/securitycenter " + action) { Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden });
+                    var p = Process.Start(new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "/securitycenter unregister") { Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden });
                     using (p) { if (p == null || !p.WaitForExit(60000)) return 1; return p.ExitCode; }
                 }
                 catch (System.ComponentModel.Win32Exception ex) { return ex.NativeErrorCode == 1223 ? 1223 : 1; }
             }
             try
             {
-                string exe = Process.GetCurrentProcess().MainModule.FileName;
                 var scope = Scope();
                 var cls = new ManagementClass(scope, new ManagementPath("AntiVirusProduct"), null);
                 foreach (ManagementObject old in cls.GetInstances())
                     using (old) if (Convert.ToString(old["displayName"]) == "justAV") old.Delete();
-                if (action == "unregister") return 0;
-                if (action != "register") return 2;
-                using (var inst = cls.CreateInstance())
-                {
-                    inst["displayName"] = "justAV";
-                    inst["instanceGuid"] = ProviderGuid;
-                    inst["pathToSignedProductExe"] = exe;
-                    inst["pathToSignedReportingExe"] = exe;
-                    inst["productState"] = (uint)266240; // 0x41000: đang bật, định nghĩa đã cập nhật
-                    inst["timestamp"] = DateTime.Now.ToString("yyyyMMddHHmmss");
-                    inst.Put();
-                }
                 return 0;
             }
             catch (Exception) { return 1; }

@@ -38,7 +38,8 @@ namespace JustAV
         ProgressBar progress;
         CheckBox schedScan, webAuto, selfProtect;
         ComboBox schedHours;
-        Label schedLast, webState, svcState, amsiState, wscState;
+        Label schedLast, webState, svcState, amsiState;
+        Control wscRow;
         Button btnService, btnSvcStart, btnAmsi;
         bool webBusy, advBusy;
         ListView webList;
@@ -256,11 +257,9 @@ namespace JustAV
             btnAmsi = Btn("", false, ToggleAmsi);
             svcState = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(10, 10, 0, 0) };
             amsiState = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(10, 10, 0, 0) };
-            wscState = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(10, 10, 0, 0) };
             var secRow = Row(btnService, btnSvcStart, svcState);
             var amsiRow = Row(btnAmsi, amsiState);
-            var wscRow = Row(Btn(L.T("Đăng ký Security Center", "Register with Security Center"), false, () => WscManage(true)),
-                Btn(L.T("Hủy đăng ký", "Unregister"), false, () => WscManage(false)), wscState);
+            wscRow = Row(Btn(L.T("Xóa bản ghi Security Center cũ (UAC)", "Remove old Security Center record (UAC)"), false, WscUnregister)); // chỉ hiện khi bản 3.0.x đã đăng ký
 
             selfProtect = new CheckBox { Text = L.T("Tự khôi phục mục khởi động cùng Windows nếu bị xóa (khi đã cài)", "Restore the Windows startup entry if it is removed (when installed)"), Height = 30, Checked = core.Get("selfProtect", "1") == "1" };
             selfProtect.CheckedChanged += (s, e) => core.Set("selfProtect", selfProtect.Checked ? "1" : "0");
@@ -273,7 +272,7 @@ namespace JustAV
                 Note(L.T("Danh sách lấy từ URLhaus. Nếu đã nhập khóa abuse.ch ở trang Tổng quan, justAV dùng nguồn xuất chính thức; nếu chưa có khóa, dùng bản lọc URLhaus công khai (malware-filter).", "The list comes from URLhaus. If you entered an abuse.ch key on the Overview page, justAV uses the official export; otherwise it uses the public URLhaus filter (malware-filter)."), 44), Gap(6),
                 new Label { Text = L.T("Bảo vệ hệ thống", "System protection"), Height = 26, Font = new Font("Segoe UI Semibold", 10.5f) },
                 selfProtect, secRow, amsiRow, wscRow,
-                Note(L.T("Dịch vụ canh gác và AMSI cần quyền quản trị và sẽ hỏi UAC. Dịch vụ canh gác chạy trước khi đăng nhập và khởi động lại justAV nếu bị tắt. AMSI chặn script PowerShell/VBScript/JScript độc hại trước khi chúng chạy. Windows Security Center có thể cần sản phẩm được Microsoft chứng nhận để hiển thị đầy đủ.", "The watchdog service and AMSI need administrator rights and will ask for UAC. The watchdog service starts before sign-in and restarts justAV if it is stopped. AMSI blocks malicious PowerShell/VBScript/JScript before they run. Windows Security Center may require Microsoft-certified products to show status fully."), 70));
+                Note(L.T("Dịch vụ canh gác và AMSI cần quyền quản trị và sẽ hỏi UAC. Dịch vụ canh gác chạy trước khi đăng nhập và khởi động lại justAV nếu bị tắt. AMSI chặn script PowerShell/VBScript/JScript độc hại trước khi chúng chạy.", "The watchdog service and AMSI need administrator rights and will ask for UAC. The watchdog service starts before sign-in and restarts justAV if it is stopped. AMSI blocks malicious PowerShell/VBScript/JScript before they run."), 70));
             p.AutoScroll = true;
             return p;
         }
@@ -339,7 +338,7 @@ namespace JustAV
             webState.Text = L.T("Danh sách đệm: ", "Cached list: ") + n.ToString("N0") + L.T(" tên miền", " domains")
                 + (updated.Length > 0 ? L.T(" • Cập nhật: ", " • Updated: ") + updated : "")
                 + L.T(" • Tệp hosts: ", " • Hosts file: ") + (WebGuard.IsApplied() ? L.T("ĐANG CHẶN", "BLOCKING") : L.T("chưa chặn", "not applied"));
-            bool svc = ServiceHost.IsInstalled(), svcOn = svc && ServiceHost.IsRunning(), amsi = AmsiAdmin.IsInstalled(), wsc = SecurityCenter.IsRegistered();
+            bool svc = ServiceHost.IsInstalled(), svcOn = svc && ServiceHost.IsRunning(), amsi = AmsiAdmin.IsInstalled();
             svcState.Text = !svc ? L.T("chưa cài", "not installed")
                 : svcOn ? L.T("đang chạy — tự khởi động lại justAV khi bị tắt", "running — restarts justAV if it is stopped")
                 : L.T("ĐANG DỪNG — không tự mở lại justAV", "STOPPED — justAV is not restarted");
@@ -348,7 +347,7 @@ namespace JustAV
             btnService.Text = svc ? L.T("Gỡ dịch vụ canh gác (UAC)", "Remove watchdog service (UAC)") : L.T("Cài dịch vụ canh gác (UAC)", "Install watchdog service (UAC)");
             amsiState.Text = amsi ? L.T("đã bật — chặn script độc hại trước khi chạy", "enabled — blocks malicious scripts before they run") : L.T("chưa bật", "not enabled");
             btnAmsi.Text = amsi ? L.T("Tắt AMSI (UAC)", "Disable AMSI (UAC)") : L.T("Bật AMSI (UAC)", "Enable AMSI (UAC)");
-            wscState.Text = wsc ? L.T("đã đăng ký với Windows Security Center", "registered with Windows Security Center") : L.T("chưa đăng ký", "not registered");
+            wscRow.Visible = SecurityCenter.IsRegistered();
         }
 
         void UpdateWebList()
@@ -451,10 +450,10 @@ namespace JustAV
                 install ? L.T("Đã bật AMSI cho PowerShell/VBScript/JScript", "Enabled AMSI for PowerShell/VBScript/JScript") : L.T("Đã tắt AMSI", "Disabled AMSI"));
         }
 
-        void WscManage(bool register)
+        void WscUnregister()
         {
-            RunPrivileged("Windows Security Center", () => SecurityCenter.Manage(register ? "register" : "unregister"),
-                register ? L.T("Đã đăng ký justAV với Windows Security Center", "Registered justAV with Windows Security Center") : L.T("Đã hủy đăng ký justAV khỏi Windows Security Center", "Unregistered justAV from Windows Security Center"));
+            RunPrivileged("Windows Security Center", () => SecurityCenter.Unregister(),
+                L.T("Đã xóa bản ghi justAV khỏi Windows Security Center", "Removed the justAV record from Windows Security Center"));
         }
 
         Panel QuarantinePage()
