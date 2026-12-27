@@ -21,7 +21,7 @@ namespace JustAV
     static class Program
     {
         /// <summary>Phiên bản ứng dụng (Major.Minor.Build). Tag release trên GitHub phải là "v" + Version.</summary>
-        public const string Version = "3.0.4";
+        public const string Version = "3.0.5";
         const string ShowName = "justAV.Show", ExitName = "justAV.Exit", MutexName = "justAV.SingleInstance";
         public static string DefaultData
         { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "justAV"); } }
